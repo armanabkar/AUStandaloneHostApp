@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "Settings.h"
+#include <limits>
 
 MainComponent::MainComponent()
 {
@@ -27,8 +28,19 @@ MainComponent::~MainComponent()
         juce::MenuBarModel::setMacMainMenu (nullptr);
    #endif
 
+    // Persist the audio-device configuration exactly as before.
     if (auto state = audioEngine.getDeviceManager().createStateXml())
         Settings::setAudioDeviceState (*state);
+
+    // Save the Audio Unit's opaque state before detaching or destroying it.
+    // This captures the current preset and the plug-in's edited parameter values.
+    if (auto* instance = pluginHost.getInstance())
+    {
+        juce::MemoryBlock pluginState;
+        instance->getStateInformation (pluginState);
+        if (! pluginState.isEmpty())
+            Settings::savePluginState (pluginState);
+    }
 
     audioEngine.setProcessor (nullptr);
     pluginEditor.reset();
@@ -146,6 +158,18 @@ void MainComponent::loadBundledPlugin()
     {
         showError ("Gojira X was found but the Audio Unit instance could not be created.");
         return;
+    }
+
+    // Restore the last complete Audio Unit state before creating its editor,
+    // so the plug-in GUI opens with the previously selected preset and controls.
+    juce::MemoryBlock savedPluginState;
+    if (Settings::loadPluginState (savedPluginState)
+        && ! savedPluginState.isEmpty()
+        && savedPluginState.getSize() <= static_cast<size_t> (std::numeric_limits<int>::max()))
+    {
+        instance->setStateInformation (
+            savedPluginState.getData(),
+            static_cast<int> (savedPluginState.getSize()));
     }
 
     pluginEditor.reset (instance->createEditorIfNeeded());

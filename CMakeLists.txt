@@ -85,6 +85,7 @@ target_link_libraries(GojiraXStandalone PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_processors
     juce::juce_audio_devices
+    juce::juce_graphics
     juce::juce_gui_extra
     juce::juce_core
     "-framework AudioToolbox"
