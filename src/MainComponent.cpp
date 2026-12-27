@@ -228,7 +228,11 @@ void MainComponent::resizeWindowToPluginEditor()
         setSize (editorWidth, editorHeight);
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
+    {
         window->setContentComponentSize (editorWidth, editorHeight);
+
+        window->centreWithSize (window->getWidth(), window->getHeight());
+    }
 }
 
 void MainComponent::showError (const juce::String& message)
