@@ -27,6 +27,35 @@ if(BUNDLED_AU_COUNT GREATER 1)
     message(WARNING "Multiple .component bundles in assets/; using ${AU_BUNDLE}")
 endif()
 
+# --- React to a swapped plug-in in assets/ --------------------------------
+# The .component file name drives the product name, AppConfig.h, the icon and
+# the bundle embedded at build time. When a different plug-in is dropped in,
+# everything generated for the previous one has to go, otherwise the old app
+# bundle survives inside <target>_artefacts and is what gets launched.
+# build_macos.sh reads the same stamp and additionally drops the CMake cache,
+# so a plain `./build_macos.sh` after a swap also starts from a clean slate.
+set(AU_STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/.bundled-au-name")
+if(EXISTS "${AU_STAMP_FILE}")
+    file(READ "${AU_STAMP_FILE}" PREVIOUS_AU_NAME)
+else()
+    set(PREVIOUS_AU_NAME "")
+endif()
+
+if(NOT PREVIOUS_AU_NAME STREQUAL AU_BUNDLE_NAME)
+    if(PREVIOUS_AU_NAME)
+        message(STATUS
+            "Bundled plug-in changed (${PREVIOUS_AU_NAME} -> ${AU_BUNDLE_NAME}); "
+            "purging the previous plug-in's build artefacts")
+    endif()
+
+    file(REMOVE_RECURSE
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        "${CMAKE_CURRENT_BINARY_DIR}/AUStandaloneHost_artefacts"
+    )
+
+    file(WRITE "${AU_STAMP_FILE}" "${AU_BUNDLE_NAME}")
+endif()
+
 set(AU_INFO_PLIST "${AU_BUNDLE}/Contents/Info.plist")
 set(APP_NAME "")
 if(EXISTS "${AU_INFO_PLIST}")
@@ -146,9 +175,37 @@ if(NOT JUCE_AU_FORMAT_CONTENT MATCHES "${BUNDLED_AU_SYMBOL}")
     file(WRITE "${JUCE_AU_FORMAT_SOURCE}" "${JUCE_AU_FORMAT_CONTENT}")
 endif()
 
+# macOS keys the microphone permission to this identifier plus the code
+# signature, so it must stay identical for every build of every copy of the app.
+set(APP_BUNDLE_ID "com.austandalonehost.app")
+
+# Resolve the stable local signing identity once, at configure time. Without it
+# the app would be signed ad-hoc, whose designated requirement is a per-build
+# cdhash - macOS then treats every rebuild as a different app and re-asks for
+# microphone permission on every launch. See scripts/ensure-signing-identity.sh.
+set(APP_SIGN_IDENTITY "")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ensure-signing-identity.sh")
+    execute_process(
+        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/ensure-signing-identity.sh"
+        OUTPUT_VARIABLE APP_SIGN_IDENTITY
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE SIGNING_SETUP_RESULT
+        ERROR_QUIET
+    )
+    if(NOT SIGNING_SETUP_RESULT EQUAL 0)
+        set(APP_SIGN_IDENTITY "")
+    endif()
+endif()
+
+if(APP_SIGN_IDENTITY STREQUAL "")
+    message(STATUS "Code signing identity: none (ad-hoc; microphone permission will be re-asked after each rebuild)")
+else()
+    message(STATUS "Code signing identity: ${APP_SIGN_IDENTITY}")
+endif()
+
 juce_add_gui_app(AUStandaloneHost
     PRODUCT_NAME "${APP_NAME}"
-    BUNDLE_ID "com.austandalonehost.app"
+    BUNDLE_ID "${APP_BUNDLE_ID}"
     COMPANY_NAME "AUStandaloneHost"
     MICROPHONE_PERMISSION_ENABLED TRUE
     HARDENED_RUNTIME_ENABLED FALSE
@@ -156,6 +213,14 @@ juce_add_gui_app(AUStandaloneHost
 )
 
 juce_generate_juce_header(AUStandaloneHost)
+
+# Xcode would otherwise re-sign the bundle ad-hoc in its own build phase, after
+# our POST_BUILD step, replacing the stable designated requirement with a
+# per-build cdhash. The signature is produced exclusively by
+# scripts/sign-app-bundle.sh so every generator yields the identical result.
+set_target_properties(AUStandaloneHost PROPERTIES
+    XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
+)
 
 target_include_directories(AUStandaloneHost PRIVATE "${GENERATED_DIR}")
 
@@ -194,4 +259,13 @@ add_custom_command(TARGET AUStandaloneHost POST_BUILD
         "${AU_BUNDLE}"
         "$<TARGET_BUNDLE_DIR:AUStandaloneHost>/Contents/Resources/assets/${AU_BUNDLE_NAME}"
     COMMENT "Embedding ${AU_BUNDLE_NAME} into the app bundle"
+)
+
+# Must run last: signing before the plug-in is embedded would leave the bundle
+# sealed with missing resources and macOS would reject it.
+add_custom_command(TARGET AUStandaloneHost POST_BUILD
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sign-app-bundle.sh"
+            "$<TARGET_BUNDLE_DIR:AUStandaloneHost>"
+            "${APP_BUNDLE_ID}"
+    COMMENT "Sealing ${APP_NAME} code signature"
 )

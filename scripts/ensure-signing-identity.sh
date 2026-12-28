@@ -1,0 +1,84 @@
+#!/bin/bash
+#
+# Creates (once) and reuses a self-signed code-signing certificate, then prints
+# its name on stdout.
+#
+# Why this exists: macOS keys the microphone permission (and every other TCC
+# grant) to the app's *designated requirement*. An ad-hoc signature reports
+# `cdhash H"..."`, which changes every time the binary is relinked, so TCC
+# treats each build as a brand-new app and re-asks for the microphone on every
+# launch. Signing with a long-lived certificate makes the requirement
+# `identifier "..." and certificate leaf = H"..."`, which is identical across
+# rebuilds, so the grant sticks permanently.
+#
+# The certificate lives outside every build directory (those get wiped) so the
+# identity survives `rm -rf build*`. It is a throwaway local identity: nobody
+# trusts it and it grants no privileges.
+#
+# Exits 0 and prints the identity name on success. Exits 1 if the identity
+# could not be created; callers fall back to ad-hoc signing.
+
+set -euo pipefail
+
+IDENTITY="AUStandaloneHost Local Signing"
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+STORE_DIR="$HOME/Library/Application Support/AUStandaloneHost/signing"
+
+# Absolute paths: CMake invokes this script with a minimal PATH where
+# /usr/bin may be missing, and `security` only lives there.
+SECURITY=/usr/bin/security
+
+if "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+    echo "$IDENTITY"
+    exit 0
+fi
+
+mkdir -p "$STORE_DIR"
+chmod 700 "$STORE_DIR"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# A config file instead of -addext: macOS ships LibreSSL/OpenSSL builds that do
+# not all implement OpenSSL's -addext.
+cat > "$TMP/openssl.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+x509_extensions     = ext
+prompt              = no
+
+[dn]
+CN = AUStandaloneHost Local Signing
+
+[ext]
+basicConstraints       = critical,CA:FALSE
+keyUsage               = critical,digitalSignature
+extendedKeyUsage       = critical,codeSigning
+subjectKeyIdentifier   = hash
+CNF
+
+if [ -x /usr/bin/openssl ]; then
+    OPENSSL=/usr/bin/openssl
+else
+    OPENSSL=openssl
+fi
+
+"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+    -keyout "$TMP/key.pem" -out "$TMP/cert.pem" \
+    -config "$TMP/openssl.cnf" >/dev/null 2>&1
+
+# PEM, not PKCS#12: macOS `security import` rejects the modern MAC that
+# OpenSSL 3/4 writes into a .p12 ("MAC verification failed during PKCS12
+# import"), while plain PEM imports cleanly.
+#
+# -T scopes the private key's ACL to /usr/bin/codesign so signing never pops a
+# "wants to use your key in your keychain" dialog in the middle of a build.
+"$SECURITY" import "$TMP/cert.pem" -k "$KEYCHAIN" >/dev/null 2>&1
+"$SECURITY" import "$TMP/key.pem"  -k "$KEYCHAIN" -T /usr/bin/codesign >/dev/null 2>&1
+
+if ! "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+    echo "warning: could not install the local code-signing certificate; the app will be ad-hoc signed" >&2
+    exit 1
+fi
+
+echo "$IDENTITY"

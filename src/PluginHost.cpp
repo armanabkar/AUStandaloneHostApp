@@ -30,13 +30,16 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     if (instance == nullptr)
         return "Could not create the " + juce::String (appConfig::pluginName) + " Audio Unit instance: " + error;
 
-    auto monoInputLayout = instance->getBusesLayout();
-    if (! monoInputLayout.inputBuses.isEmpty())
+    // Amp sims take a mono guitar in. Force the first input bus to mono so a
+    // stereo-input plug-in does not end up with a silent second channel, but
+    // skip the Audio Unit reconfiguration entirely when it is already mono,
+    // which is the normal case and costs an extra property round-trip.
+    auto inputLayout = instance->getBusesLayout();
+    if (! inputLayout.inputBuses.isEmpty()
+        && inputLayout.inputBuses.getFirst() != juce::AudioChannelSet::mono())
     {
-        monoInputLayout.inputBuses.set (
-            0, juce::AudioChannelSet::mono());
-
-        instance->setBusesLayout (monoInputLayout);
+        inputLayout.inputBuses.set (0, juce::AudioChannelSet::mono());
+        instance->setBusesLayout (inputLayout);
     }
 
     if (instance->getTotalNumInputChannels() < 1 || instance->getTotalNumOutputChannels() < 1)

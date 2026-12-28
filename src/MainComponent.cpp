@@ -4,10 +4,12 @@
 
 namespace
 {
-    juce::File settingsDirectory()
+    // Built once: this is read several times during start-up and shutdown.
+    const juce::File& settingsDirectory()
     {
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        static const auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
             .getChildFile (juce::File::createLegalFileName (appConfig::pluginName));
+        return dir;
     }
 
     juce::File audioDeviceStateFile() { return settingsDirectory().getChildFile ("audio-device.xml"); }
@@ -159,6 +161,11 @@ void MainComponent::loadBundledPlugin()
             static_cast<int> (savedPluginState.getSize()));
     }
 
+    // Attach the processor as soon as its state is restored and before any
+    // editor exists, so the amp stays audible even if the plug-in turns out
+    // not to provide a view.
+    audioEngine.setProcessor (instance);
+
     pluginEditor.reset (instance->createEditorIfNeeded());
     if (pluginEditor == nullptr)
     {
@@ -174,8 +181,6 @@ void MainComponent::loadBundledPlugin()
     const auto editorWidth = juce::jmax (1, pluginEditor->getWidth());
     const auto editorHeight = juce::jmax (1, pluginEditor->getHeight());
     setSize (editorWidth, editorHeight);
-
-    audioEngine.setProcessor (instance);
 }
 
 void MainComponent::openAudioSettings()
