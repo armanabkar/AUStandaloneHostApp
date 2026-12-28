@@ -1,86 +1,47 @@
 #include "PluginHost.h"
 #include "BundledAudioUnit.h"
 
-PluginHost::PluginHost()
-{
-    formatManager.addDefaultFormats();
-}
-
-PluginHost::~PluginHost()
-{
-    unloadPlugin();
-}
+PluginHost::~PluginHost() = default;
 
 juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
                                      double sampleRate,
                                      int blockSize)
 {
-    unloadPlugin();
+    if (instance != nullptr)
+    return "A Gojira X Audio Unit instance is already loaded.";
 
     if (! pluginBundle.isDirectory() || ! pluginBundle.hasFileExtension (".component"))
         return "The bundled Gojira X Audio Unit is not a valid .component bundle.";
 
-    const auto registrationError = registerBundledAudioUnit (pluginBundle);
-    if (registrationError.isNotEmpty())
+    if (const auto registrationError = registerBundledAudioUnit (pluginBundle);
+        registrationError.isNotEmpty())
         return registrationError;
 
-    juce::OwnedArray<juce::PluginDescription> descriptions;
-    bool foundAudioUnitFormat = false;
-
-    for (auto* format : formatManager.getFormats())
-    {
-        if (format->getName().equalsIgnoreCase ("AudioUnit"))
-        {
-            foundAudioUnitFormat = true;
-            format->findAllTypesForFile (descriptions, pluginBundle.getFullPathName());
-            break;
-        }
-    }
-
-    if (! foundAudioUnitFormat)
-        return "This build does not contain JUCE's Audio Unit host format.";
-
-    if (descriptions.isEmpty())
-        return "The bundled AU was registered, but JUCE could not instantiate it. "
-               "Check that the component is a compatible AUv2 bundle and matches this Mac's CPU architecture.";
+    // JUCE's AU host derives the AudioComponentDescription from the .component
+    // path, so no plugin scan / throwaway instance is needed.
+    juce::PluginDescription description;
+    description.pluginFormatName = "AudioUnit";
+    description.fileOrIdentifier = pluginBundle.getFullPathName();
 
     juce::String error;
-    instance = formatManager.createPluginInstance (
-        *descriptions.getFirst(), sampleRate, blockSize, error);
+    instance = auFormat->createInstanceFromDescription (description, sampleRate, blockSize, error);
 
     if (instance == nullptr)
         return "Could not create the Gojira X Audio Unit instance: " + error;
 
-    const auto configurationError =
-    configureLoadedInstance();
-    if (configurationError.isNotEmpty())
+    auto monoInputLayout = instance->getBusesLayout();
+    if (! monoInputLayout.inputBuses.isEmpty())
     {
-        unloadPlugin();
-        return configurationError;
+        monoInputLayout.inputBuses.set (
+            0, juce::AudioChannelSet::mono());
+
+        instance->setBusesLayout (monoInputLayout);
+    }
+
+    if (instance->getTotalNumInputChannels() < 1 || instance->getTotalNumOutputChannels() < 1)
+    {
+        return "Gojira X did not expose an audio input and output bus.";
     }
 
     return {};
-}
-
-juce::String PluginHost::configureLoadedInstance()
-{
-    if (instance == nullptr)
-        return "The Gojira X Audio Unit instance is unavailable.";
-
-    instance->enableAllBuses();
-
-    if (instance->getTotalNumInputChannels() < 1)
-        return "Gojira X did not expose an audio input bus.";
-
-    if (instance->getTotalNumOutputChannels() < 1)
-        return "Gojira X did not expose an audio output bus.";
-
-    instance->setNonRealtime(false);
-
-    return {};
-}
-
-void PluginHost::unloadPlugin()
-{
-    instance.reset();
 }

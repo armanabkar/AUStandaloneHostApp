@@ -1,12 +1,23 @@
 #include "MainComponent.h"
-#include "Settings.h"
 #include <limits>
+
+namespace
+{
+    juce::File settingsDirectory()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+            .getChildFile ("GojiraXStandalone");
+    }
+
+    juce::File audioDeviceStateFile() { return settingsDirectory().getChildFile ("audio-device.xml"); }
+    juce::File pluginStateFile()      { return settingsDirectory().getChildFile ("plugin-state.bin"); }
+}
 
 MainComponent::MainComponent()
 {
     setSize (fallbackWidth, fallbackHeight);
 
-    auto savedAudio = Settings::getAudioDeviceState();
+    auto savedAudio = juce::XmlDocument::parse (audioDeviceStateFile());
     audioEngine.initialise (savedAudio.get());
 
    #if JUCE_MAC
@@ -28,23 +39,25 @@ MainComponent::~MainComponent()
    #endif
 
     if (auto state = audioEngine.getDeviceManager().createStateXml())
-        Settings::setAudioDeviceState (*state);
-
+    {
+        settingsDirectory().createDirectory();
+        state->writeTo (audioDeviceStateFile());
+    }
 
     if (auto* instance = pluginHost.getInstance())
     {
         juce::MemoryBlock pluginState;
 
         {
-            const juce::ScopedLock callbackLock (
-                instance->getCallbackLock()
-            );
-
+            const juce::ScopedLock callbackLock (instance->getCallbackLock());
             instance->getStateInformation (pluginState);
         }
 
         if (! pluginState.isEmpty())
-            Settings::savePluginState (pluginState);
+        {
+            settingsDirectory().createDirectory();
+            pluginStateFile().replaceWithData (pluginState.getData(), pluginState.getSize());
+        }
     }
 
     audioEngine.setProcessor (nullptr);
@@ -88,42 +101,12 @@ void MainComponent::menuItemSelected (int menuItemID, int)
 
 juce::File MainComponent::findBundledGojiraComponent() const
 {
-    juce::Array<juce::File> searchRoots;
-
-    const auto application = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
-    if (application.isDirectory())
-        searchRoots.add (application.getChildFile ("Contents/Resources/assets"));
-
-    const auto executable = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
-    if (executable.existsAsFile())
-    {
-        const auto contents = executable.getParentDirectory().getParentDirectory();
-        searchRoots.add (contents.getChildFile ("Resources/assets"));
-    }
-
-    searchRoots.add (juce::File::getCurrentWorkingDirectory().getChildFile ("assets"));
+    const auto assetsDir = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
+        .getChildFile ("Contents/Resources/assets");
 
     juce::Array<juce::File> bundles;
-    for (const auto& root : searchRoots)
-    {
-        if (! root.isDirectory())
-            continue;
-
-        juce::Array<juce::File> found;
-        root.findChildFiles (found, juce::File::findDirectories, false, "*.component");
-        for (const auto& bundle : found)
-        {
-            if (! bundles.contains (bundle))
-                bundles.add (bundle);
-        }
-    }
-
-    for (const auto& bundle : bundles)
-        if (bundle.getFileName().containsIgnoreCase ("Gojira"))
-            return bundle;
-
-    // If the assets folder contains exactly one AU component, use it as the fixed plugin.
-    return bundles.size() == 1 ? bundles.getFirst() : juce::File();
+    assetsDir.findChildFiles (bundles, juce::File::findDirectories, false, "*.component");
+    return bundles.getFirst();
 }
 
 void MainComponent::loadBundledPlugin()
@@ -134,9 +117,8 @@ void MainComponent::loadBundledPlugin()
     {
         showError (
             "Gojira X AU was not found.\n\n"
-            "Place the complete 'Gojira X.component' bundle inside the project's assets/ folder, "
-            "then re-run CMake and build again.\n\n"
-            "The AU bundle is not included in this source archive.");
+            "Place the complete 'Archetype Gojira X.component' bundle inside the project's assets/ folder, "
+            "then re-run CMake and build again.");
         return;
     }
 
@@ -158,10 +140,10 @@ void MainComponent::loadBundledPlugin()
         return;
     }
 
-    // Restore the last complete Audio Unit state before creating its editor,
+    // Restore the last Audio Unit state before creating its editor,
     // so the plug-in GUI opens with the previously selected preset and controls.
     juce::MemoryBlock savedPluginState;
-    if (Settings::loadPluginState (savedPluginState)
+    if (pluginStateFile().loadFileAsData (savedPluginState)
         && ! savedPluginState.isEmpty()
         && savedPluginState.getSize() <= static_cast<size_t> (std::numeric_limits<int>::max()))
     {
@@ -222,14 +204,15 @@ void MainComponent::resizeWindowToPluginEditor()
     const auto editorWidth = juce::jmax (1, pluginEditor->getWidth());
     const auto editorHeight = juce::jmax (1, pluginEditor->getHeight());
 
-    if (getWidth() != editorWidth || getHeight() != editorHeight)
-        setSize (editorWidth, editorHeight);
-
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
     {
         window->setContentComponentSize (editorWidth, editorHeight);
 
-        window->centreWithSize (window->getWidth(), window->getHeight());
+        if (! windowCentred)
+        {
+            window->centreWithSize (window->getWidth(), window->getHeight());
+            windowCentred = true;
+        }
     }
 }
 

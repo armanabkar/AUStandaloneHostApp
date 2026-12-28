@@ -70,14 +70,7 @@ target_sources(GojiraXStandalone PRIVATE
     src/MainComponent.cpp
     src/PluginHost.cpp
     src/AudioEngine.cpp
-    src/Settings.cpp
     src/BundledAudioUnit.mm
-    src/PowerManagement.mm
-)
-
-set_source_files_properties(
-    src/PowerManagement.mm
-    PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
 )
 
 target_compile_definitions(GojiraXStandalone PRIVATE
@@ -87,18 +80,11 @@ target_compile_definitions(GojiraXStandalone PRIVATE
     JUCE_PLUGINHOST_AU=1
 )
 
+
 target_link_libraries(GojiraXStandalone PRIVATE
     juce::juce_audio_utils
     juce::juce_audio_processors
-    juce::juce_audio_devices
-    juce::juce_graphics
-    juce::juce_gui_extra
-    juce::juce_core
-    "-framework AudioToolbox"
-    "-framework CoreAudio"
-    "-framework CoreFoundation"
-    "-framework Foundation"
-    "-framework AppKit"
+    juce::juce_gui_basics
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
@@ -113,14 +99,20 @@ if(GOJIRA_AU_BUNDLES)
     add_custom_command(TARGET GojiraXStandalone POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
             "$<TARGET_BUNDLE_DIR:GojiraXStandalone>/Contents/Resources/assets"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-            "$<TARGET_BUNDLE_DIR:GojiraXStandalone>/Contents/Resources/assets"
-        COMMENT "Embedding the AU component(s) from assets/ into the app bundle"
     )
+
+    foreach(GOJIRA_AU_BUNDLE IN LISTS GOJIRA_AU_BUNDLES)
+        get_filename_component(GOJIRA_AU_BUNDLE_NAME "${GOJIRA_AU_BUNDLE}" NAME)
+        add_custom_command(TARGET GojiraXStandalone POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${GOJIRA_AU_BUNDLE}"
+                "$<TARGET_BUNDLE_DIR:GojiraXStandalone>/Contents/Resources/assets/${GOJIRA_AU_BUNDLE_NAME}"
+            COMMENT "Embedding ${GOJIRA_AU_BUNDLE_NAME} into the app bundle"
+        )
+    endforeach()
 else()
     message(FATAL_ERROR
         "No AUv2 .component bundle found in assets/. Put your Gojira X AU at "
-        "assets/Gojira X.component, then re-run CMake. This fixed-plugin host cannot be built without it."
+        "assets/Archetype Gojira X.component, then re-run CMake. This fixed-plugin host cannot be built without it."
     )
 endif()

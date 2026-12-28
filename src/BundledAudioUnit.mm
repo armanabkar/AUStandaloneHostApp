@@ -5,39 +5,13 @@
 #import <CoreFoundation/CoreFoundation.h>
 
 #include <mutex>
-#include <vector>
 
 namespace
 {
-    struct ComponentEntry
-    {
-        NSDictionary* plistEntry = nil;
-        AudioComponentDescription description {};
-    };
-
-    struct RegisteredBundledComponent
-    {
-        AudioComponentDescription description {};
-        AudioComponent component = nullptr;
-    };
-
-    std::vector<CFBundleRef>& retainedBundles()
-    {
-        static std::vector<CFBundleRef> bundles;
-        return bundles;
-    }
-
-    std::vector<RegisteredBundledComponent>& registeredComponents()
-    {
-        static std::vector<RegisteredBundledComponent> components;
-        return components;
-    }
-
-    std::mutex& componentRegistryMutex()
-    {
-        static std::mutex mutex;
-        return mutex;
-    }
+    AudioComponentDescription bundledDescription {};
+    AudioComponent bundledComponent = nullptr;
+    CFBundleRef bundledBundle = nullptr;
+    std::mutex registryMutex;
 
     OSType makeOSType (NSString* value)
     {
@@ -75,6 +49,12 @@ namespace
 
 juce::String registerBundledAudioUnit (const juce::File& componentBundle)
 {
+    {
+        const std::lock_guard<std::mutex> lock (registryMutex);
+        if (bundledComponent != nullptr)
+            return {};
+    }
+
     if (! componentBundle.isDirectory())
         return "The AU component folder does not exist: " + componentBundle.getFullPathName();
 
@@ -140,7 +120,10 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
 
     NSString* displayName = entry[@"name"];
     if (displayName == nil || displayName.length == 0)
-        displayName = [nsBundle infoDictionary][@"CFBundleName"] ?: @"Bundled Audio Unit";
+    {
+        id bundleName = [nsBundle infoDictionary][@"CFBundleName"];
+        displayName = (bundleName != nil) ? bundleName : @"Bundled Audio Unit";
+    }
 
     const UInt32 version = numberFromDictionary (entry, @"version", 0);
     const auto factory = reinterpret_cast<AudioComponentFactoryFunction> (factoryPointer);
@@ -155,9 +138,10 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
     }
 
     {
-        const std::lock_guard<std::mutex> lock (componentRegistryMutex());
-        registeredComponents().push_back ({ description, registered });
-        retainedBundles().push_back (cfBundle);
+        const std::lock_guard<std::mutex> lock (registryMutex);
+        bundledDescription = description;
+        bundledComponent = registered;
+        bundledBundle = cfBundle;
     }
 
     return {};
@@ -166,16 +150,17 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
 // Called by the small JUCE AU-host patch in CMakeLists.txt. Returning the retained
 // component reference bypasses a global lookup that could select another installed
 // copy with the same four-character Audio Unit identifier.
+extern "C" AudioComponent GojiraHostGetBundledAudioComponent (const AudioComponentDescription*);
+
 extern "C" AudioComponent GojiraHostGetBundledAudioComponent (
     const AudioComponentDescription* description)
 {
     if (description == nullptr)
         return nullptr;
 
-    const std::lock_guard<std::mutex> lock (componentRegistryMutex());
-    for (const auto& item : registeredComponents())
-        if (descriptionsMatch (item.description, *description))
-            return item.component;
+    const std::lock_guard<std::mutex> lock (registryMutex);
+    if (bundledComponent == nullptr)
+        return nullptr;
 
-    return nullptr;
+    return descriptionsMatch (bundledDescription, *description) ? bundledComponent : nullptr;
 }

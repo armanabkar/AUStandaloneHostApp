@@ -1,6 +1,33 @@
+#include <IOKit/pwr_mgt/IOPMLib.h>
 #include <JuceHeader.h>
 #include "MainComponent.h"
-#include "PowerManagement.h"
+
+namespace
+{
+    // The display may turn off, but the system must not idle-sleep:
+    // CoreAudio and the audio interface keep running so the amp stays audible.
+    class AudioPowerGuard
+    {
+    public:
+        AudioPowerGuard()
+        {
+            IOPMAssertionCreateWithName (kIOPMAssertPreventUserIdleSystemSleep,
+                                         kIOPMAssertionLevelOn,
+                                         CFSTR ("Archetype Gojira X audio"),
+                                         &assertionID);
+        }
+
+        ~AudioPowerGuard()
+        {
+            if (assertionID != kIOPMNullAssertionID)
+                IOPMAssertionRelease (assertionID);
+        }
+
+    private:
+        IOPMAssertionID assertionID = kIOPMNullAssertionID;
+        JUCE_DECLARE_NON_COPYABLE (AudioPowerGuard)
+    };
+}
 
 class GojiraXStandaloneApp : public juce::JUCEApplication
 {
@@ -11,16 +38,14 @@ public:
 
     void initialise (const juce::String&) override
     {
-        beginAudioPowerActivity();
-
+        powerGuard = std::make_unique<AudioPowerGuard>();
         mainWindow = std::make_unique<MainWindow>();
     }
 
     void shutdown() override
     {
         mainWindow.reset();
-
-        endAudioPowerActivity();
+        powerGuard.reset();
     }
 
     void systemRequestedQuit() override { quit(); }
@@ -51,6 +76,7 @@ private:
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 
+    std::unique_ptr<AudioPowerGuard> powerGuard;
     std::unique_ptr<MainWindow> mainWindow;
 };
 
