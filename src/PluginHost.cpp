@@ -51,7 +51,8 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     if (instance == nullptr)
         return "Could not create the Gojira X Audio Unit instance: " + error;
 
-    const auto configurationError = configureLoadedInstance (sampleRate, blockSize);
+    const auto configurationError =
+    configureLoadedInstance();
     if (configurationError.isNotEmpty())
     {
         unloadPlugin();
@@ -61,31 +62,25 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     return {};
 }
 
-juce::String PluginHost::configureLoadedInstance (double sampleRate, int blockSize)
+juce::String PluginHost::configureLoadedInstance()
 {
     if (instance == nullptr)
         return "The Gojira X Audio Unit instance is unavailable.";
 
-    // Keep the Audio Unit's own advertised bus layout. Unlike the original
-    // DAWless synth-oriented host, this host must preserve the guitar input bus.
     instance->enableAllBuses();
 
     if (instance->getTotalNumInputChannels() < 1)
-        return "Gojira X did not expose an audio input bus. The bundled component may not be the expected amp-sim AU.";
+        return "Gojira X did not expose an audio input bus.";
 
     if (instance->getTotalNumOutputChannels() < 1)
         return "Gojira X did not expose an audio output bus.";
 
-    instance->setNonRealtime (false);
-    instance->prepareToPlay (sampleRate, blockSize);
+    instance->setNonRealtime(false);
+
     return {};
 }
 
 void PluginHost::unloadPlugin()
 {
-    if (instance != nullptr)
-    {
-        instance->releaseResources();
-        instance.reset();
-    }
+    instance.reset();
 }

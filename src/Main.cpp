@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#include "PowerManagement.h"
 
 class GojiraXStandaloneApp : public juce::JUCEApplication
 {
@@ -10,12 +11,16 @@ public:
 
     void initialise (const juce::String&) override
     {
+        beginAudioPowerActivity();
+
         mainWindow = std::make_unique<MainWindow>();
     }
 
     void shutdown() override
     {
         mainWindow.reset();
+
+        endAudioPowerActivity();
     }
 
     void systemRequestedQuit() override { quit(); }

@@ -15,15 +15,11 @@ include(FetchContent)
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        8.0.4
-    GIT_SHALLOW    TRUE
+    GIT_TAG 8.0.4
+    GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
 
-# JUCE's stock AU host resolves components globally by type/subtype/manufacturer.
-# That can pick up another installed copy when the same AU identifier exists in
-# more than one location. Patch the pinned JUCE source so our fixed host first asks
-# for the exact AudioComponent reference registered from this app's assets/ bundle.
 set(JUCE_AU_FORMAT_SOURCE
     "${juce_SOURCE_DIR}/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm")
 if(NOT EXISTS "${JUCE_AU_FORMAT_SOURCE}")
@@ -39,7 +35,9 @@ if(NOT JUCE_AU_FORMAT_CONTENT MATCHES "GojiraHostGetBundledAudioComponent")
     if(JUCE_AU_NAMESPACE_POSITION EQUAL -1)
         message(FATAL_ERROR "JUCE AU source layout changed; could not insert the bundled-component declaration.")
     endif()
-    string(REPLACE "${JUCE_AU_NAMESPACE_ANCHOR}" "${JUCE_AU_NAMESPACE_PATCH}" JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
+
+    string(REPLACE "${JUCE_AU_NAMESPACE_ANCHOR}" "${JUCE_AU_NAMESPACE_PATCH}"
+        JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
 
     set(JUCE_AU_LOOKUP_ORIGINAL
         "if ((auComponent = AudioComponentFindNext (nullptr, &componentDesc)) == nullptr)")
@@ -49,16 +47,19 @@ if(NOT JUCE_AU_FORMAT_CONTENT MATCHES "GojiraHostGetBundledAudioComponent")
     if(JUCE_AU_LOOKUP_POSITION EQUAL -1)
         message(FATAL_ERROR "JUCE AU source layout changed; could not patch component resolution.")
     endif()
-    string(REPLACE "${JUCE_AU_LOOKUP_ORIGINAL}" "${JUCE_AU_LOOKUP_PATCH}" JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
+
+    string(REPLACE "${JUCE_AU_LOOKUP_ORIGINAL}" "${JUCE_AU_LOOKUP_PATCH}"
+        JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
+
     file(WRITE "${JUCE_AU_FORMAT_SOURCE}" "${JUCE_AU_FORMAT_CONTENT}")
 endif()
 
 juce_add_gui_app(GojiraXStandalone
-    PRODUCT_NAME              "Archetype Gojira X"
-    BUNDLE_ID                 "com.gojirahost.standalone"
-    COMPANY_NAME              "GojiraHost"
+    PRODUCT_NAME "Archetype Gojira X"
+    BUNDLE_ID "com.gojirahost.standalone"
+    COMPANY_NAME "GojiraHost"
     MICROPHONE_PERMISSION_ENABLED TRUE
-    HARDENED_RUNTIME_ENABLED  FALSE
+    HARDENED_RUNTIME_ENABLED FALSE
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/app-icon.png"
 )
 
@@ -71,6 +72,12 @@ target_sources(GojiraXStandalone PRIVATE
     src/AudioEngine.cpp
     src/Settings.cpp
     src/BundledAudioUnit.mm
+    src/PowerManagement.mm
+)
+
+set_source_files_properties(
+    src/PowerManagement.mm
+    PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
 )
 
 target_compile_definitions(GojiraXStandalone PRIVATE
@@ -78,7 +85,6 @@ target_compile_definitions(GojiraXStandalone PRIVATE
     JUCE_USE_CURL=0
     JUCE_PLUGINHOST_VST3=0
     JUCE_PLUGINHOST_AU=1
-    JUCE_MODAL_LOOPS_PERMITTED=1
 )
 
 target_link_libraries(GojiraXStandalone PRIVATE

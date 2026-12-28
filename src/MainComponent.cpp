@@ -13,7 +13,6 @@ MainComponent::MainComponent()
     // Put all app commands in macOS's native application menu (the menu
     // bearing the app name). Do not create another top-level JUCE menu.
     juce::PopupMenu appMenu;
-    appMenu.addItem (aboutMenuItem, "About Archetype Gojira X");
     appMenu.addItem (audioSettingsMenuItem, "Audio / MIDI Settings");
     juce::MenuBarModel::setMacMainMenu (this, &appMenu);
    #endif
@@ -28,16 +27,22 @@ MainComponent::~MainComponent()
         juce::MenuBarModel::setMacMainMenu (nullptr);
    #endif
 
-    // Persist the audio-device configuration exactly as before.
     if (auto state = audioEngine.getDeviceManager().createStateXml())
         Settings::setAudioDeviceState (*state);
 
-    // Save the Audio Unit's opaque state before detaching or destroying it.
-    // This captures the current preset and the plug-in's edited parameter values.
+
     if (auto* instance = pluginHost.getInstance())
     {
         juce::MemoryBlock pluginState;
-        instance->getStateInformation (pluginState);
+
+        {
+            const juce::ScopedLock callbackLock (
+                instance->getCallbackLock()
+            );
+
+            instance->getStateInformation (pluginState);
+        }
+
         if (! pluginState.isEmpty())
             Settings::savePluginState (pluginState);
     }
@@ -79,13 +84,6 @@ void MainComponent::menuItemSelected (int menuItemID, int)
 {
     if (menuItemID == audioSettingsMenuItem)
         openAudioSettings();
-    else if (menuItemID == aboutMenuItem)
-        juce::AlertWindow::showMessageBoxAsync (
-            juce::MessageBoxIconType::InfoIcon,
-            "Archetype Gojira X",
-            "A minimal standalone host for your installed Archetype Gojira X Audio Unit.");
-    else if (menuItemID == quitMenuItem)
-        juce::JUCEApplication::getInstance()->systemRequestedQuit();
 }
 
 juce::File MainComponent::findBundledGojiraComponent() const

@@ -16,7 +16,7 @@ public:
     juce::AudioPluginInstance* getInstance() noexcept { return instance.get(); }
 
 private:
-    juce::String configureLoadedInstance (double sampleRate, int blockSize);
+    juce::String configureLoadedInstance();
 
     juce::AudioPluginFormatManager formatManager;
     std::unique_ptr<juce::AudioPluginInstance> instance;

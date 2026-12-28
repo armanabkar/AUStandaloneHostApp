@@ -37,8 +37,6 @@ private:
     static constexpr int fallbackWidth = 1100;
     static constexpr int fallbackHeight = 700;
     static constexpr int audioSettingsMenuItem = 1001;
-    static constexpr int aboutMenuItem = 1002;
-    static constexpr int quitMenuItem = 1003;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
