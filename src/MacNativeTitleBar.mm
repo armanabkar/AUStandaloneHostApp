@@ -2,12 +2,12 @@
 
 #import <AppKit/AppKit.h>
 
-@interface GojiraNativeTitleBarObserver : NSObject
+@interface MacNativeTitleBarObserver : NSObject
 - (void) centreTitleInWindow: (NSWindow*) window;
 - (void) windowLayoutChanged: (NSNotification*) notification;
 @end
 
-@implementation GojiraNativeTitleBarObserver
+@implementation MacNativeTitleBarObserver
 
 - (void) centreTitleInWindow: (NSWindow*) window
 {
@@ -55,7 +55,7 @@
 namespace
 {
     // Kept alive for the lifetime of the app so NSNotificationCenter can reach it.
-    GojiraNativeTitleBarObserver* titleBarObserver = nil;
+    MacNativeTitleBarObserver* titleBarObserver = nil;
 }
 
 void applyMacNativeTitleBarStyle (void* nativeViewHandle)
@@ -78,7 +78,7 @@ void applyMacNativeTitleBarStyle (void* nativeViewHandle)
 
     if (titleBarObserver == nil)
     {
-        titleBarObserver = [[GojiraNativeTitleBarObserver alloc] init];
+        titleBarObserver = [[MacNativeTitleBarObserver alloc] init];
 
         // Observe notifications instead of replacing JUCE's NSWindowDelegate.
         for (NSString* name in @[ NSWindowDidResizeNotification,

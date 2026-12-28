@@ -22,7 +22,7 @@ public:
     void menuItemSelected (int menuItemID, int topLevelMenuIndex) override;
 
 private:
-    juce::File findBundledGojiraComponent() const;
+    juce::File findBundledPluginComponent() const;
     void loadBundledPlugin();
     void openAudioSettings();
     void resizeWindowToPluginEditor();

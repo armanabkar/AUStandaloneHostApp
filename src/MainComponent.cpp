@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "AppConfig.h"
 #include <limits>
 
 namespace
@@ -6,7 +7,7 @@ namespace
     juce::File settingsDirectory()
     {
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-            .getChildFile ("GojiraXStandalone");
+            .getChildFile (juce::File::createLegalFileName (appConfig::pluginName));
     }
 
     juce::File audioDeviceStateFile() { return settingsDirectory().getChildFile ("audio-device.xml"); }
@@ -99,10 +100,16 @@ void MainComponent::menuItemSelected (int menuItemID, int)
         openAudioSettings();
 }
 
-juce::File MainComponent::findBundledGojiraComponent() const
+juce::File MainComponent::findBundledPluginComponent() const
 {
     const auto assetsDir = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
         .getChildFile ("Contents/Resources/assets");
+
+    // Prefer the bundle named after the configured plug-in, but accept any
+    // single .component in assets/ so the bundle name does not have to match.
+    const auto expected = assetsDir.getChildFile (juce::String (appConfig::pluginName) + ".component");
+    if (expected.isDirectory())
+        return expected;
 
     juce::Array<juce::File> bundles;
     assetsDir.findChildFiles (bundles, juce::File::findDirectories, false, "*.component");
@@ -111,14 +118,14 @@ juce::File MainComponent::findBundledGojiraComponent() const
 
 void MainComponent::loadBundledPlugin()
 {
-    const auto pluginFile = findBundledGojiraComponent();
+    const auto pluginFile = findBundledPluginComponent();
 
     if (! pluginFile.isDirectory())
     {
         showError (
-            "Gojira X AU was not found.\n\n"
-            "Place the complete 'Archetype Gojira X.component' bundle inside the project's assets/ folder, "
-            "then re-run CMake and build again.");
+            juce::String (appConfig::pluginName) + " AU was not found.\n\n"
+            "Place the complete '" + appConfig::pluginName + ".component' bundle inside the "
+            "project's assets/ folder, then re-run CMake and build again.");
         return;
     }
 
@@ -136,7 +143,7 @@ void MainComponent::loadBundledPlugin()
     auto* instance = pluginHost.getInstance();
     if (instance == nullptr)
     {
-        showError ("Gojira X was found but the Audio Unit instance could not be created.");
+        showError (juce::String (appConfig::pluginName) + " was found but the Audio Unit instance could not be created.");
         return;
     }
 
@@ -155,7 +162,7 @@ void MainComponent::loadBundledPlugin()
     pluginEditor.reset (instance->createEditorIfNeeded());
     if (pluginEditor == nullptr)
     {
-        showError ("Gojira X loaded, but it did not provide an editor view.");
+        showError (juce::String (appConfig::pluginName) + " loaded, but it did not provide an editor view.");
         return;
     }
 
@@ -213,7 +220,7 @@ void MainComponent::showError (const juce::String& message)
     juce::AlertWindow::showAsync (
         juce::MessageBoxOptions()
             .withIconType (juce::MessageBoxIconType::WarningIcon)
-            .withTitle ("Archetype Gojira X")
+            .withTitle (appConfig::pluginName)
             .withMessage (message)
             .withButton ("OK"),
         nullptr);

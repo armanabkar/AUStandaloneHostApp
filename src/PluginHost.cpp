@@ -1,4 +1,5 @@
 #include "PluginHost.h"
+#include "AppConfig.h"
 #include "BundledAudioUnit.h"
 
 PluginHost::~PluginHost() = default;
@@ -8,10 +9,10 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
                                      int blockSize)
 {
     if (instance != nullptr)
-        return "A Gojira X Audio Unit instance is already loaded.";
+        return juce::String (appConfig::pluginName) + " Audio Unit instance is already loaded.";
 
     if (! pluginBundle.isDirectory() || ! pluginBundle.hasFileExtension (".component"))
-        return "The bundled Gojira X Audio Unit is not a valid .component bundle.";
+        return "The bundled " + juce::String (appConfig::pluginName) + " Audio Unit is not a valid .component bundle.";
 
     if (const auto registrationError = registerBundledAudioUnit (pluginBundle);
         registrationError.isNotEmpty())
@@ -27,7 +28,7 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     instance = auFormat->createInstanceFromDescription (description, sampleRate, blockSize, error);
 
     if (instance == nullptr)
-        return "Could not create the Gojira X Audio Unit instance: " + error;
+        return "Could not create the " + juce::String (appConfig::pluginName) + " Audio Unit instance: " + error;
 
     auto monoInputLayout = instance->getBusesLayout();
     if (! monoInputLayout.inputBuses.isEmpty())
@@ -40,7 +41,8 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
 
     if (instance->getTotalNumInputChannels() < 1 || instance->getTotalNumOutputChannels() < 1)
     {
-        return "Gojira X did not expose an audio input and output bus.";
+        instance.reset();
+        return juce::String (appConfig::pluginName) + " did not expose an audio input and output bus.";
     }
 
     return {};

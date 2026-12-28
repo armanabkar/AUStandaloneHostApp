@@ -150,9 +150,9 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
 // Called by the small JUCE AU-host patch in CMakeLists.txt. Returning the retained
 // component reference bypasses a global lookup that could select another installed
 // copy with the same four-character Audio Unit identifier.
-extern "C" AudioComponent GojiraHostGetBundledAudioComponent (const AudioComponentDescription*);
+extern "C" AudioComponent AUStandaloneHostGetBundledAudioComponent (const AudioComponentDescription*);
 
-extern "C" AudioComponent GojiraHostGetBundledAudioComponent (
+extern "C" AudioComponent AUStandaloneHostGetBundledAudioComponent (
     const AudioComponentDescription* description)
 {
     if (description == nullptr)

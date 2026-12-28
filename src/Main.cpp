@@ -1,5 +1,6 @@
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <JuceHeader.h>
+#include "AppConfig.h"
 #include "MainComponent.h"
 #if JUCE_MAC
  #include "MacNativeTitleBar.h"
@@ -14,10 +15,16 @@ namespace
     public:
         AudioPowerGuard()
         {
-            IOPMAssertionCreateWithName (kIOPMAssertPreventUserIdleSystemSleep,
-                                         kIOPMAssertionLevelOn,
-                                         CFSTR ("Archetype Gojira X audio"),
-                                         &assertionID);
+            if (auto* reason = CFStringCreateWithCString (kCFAllocatorDefault,
+                                                         appConfig::pluginName,
+                                                         kCFStringEncodingUTF8))
+            {
+                IOPMAssertionCreateWithName (kIOPMAssertPreventUserIdleSystemSleep,
+                                             kIOPMAssertionLevelOn,
+                                             reason,
+                                             &assertionID);
+                CFRelease (reason);
+            }
         }
 
         ~AudioPowerGuard()
@@ -32,10 +39,10 @@ namespace
     };
 }
 
-class GojiraXStandaloneApp : public juce::JUCEApplication
+class AUStandaloneHostApp : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override    { return "Archetype Gojira X"; }
+    const juce::String getApplicationName() override    { return appConfig::pluginName; }
     const juce::String getApplicationVersion() override { return "1.0.0"; }
     bool moreThanOneInstanceAllowed() override          { return false; }
 
@@ -66,7 +73,7 @@ private:
     public:
         explicit MainWindow (std::unique_ptr<MainComponent> content)
             : juce::DocumentWindow (
-                "Archetype Gojira X",
+                appConfig::pluginName,
                 juce::Desktop::getInstance().getDefaultLookAndFeel()
                     .findColour (juce::ResizableWindow::backgroundColourId),
                 juce::DocumentWindow::allButtons)
@@ -95,4 +102,4 @@ private:
     std::unique_ptr<MainWindow> mainWindow;
 };
 
-START_JUCE_APPLICATION (GojiraXStandaloneApp)
+START_JUCE_APPLICATION (AUStandaloneHostApp)
