@@ -36,7 +36,5 @@ private:
     static constexpr int fallbackHeight = 700;
     static constexpr int audioSettingsMenuItem = 1001;
 
-    bool windowCentred = false;
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

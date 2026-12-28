@@ -8,7 +8,7 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
                                      int blockSize)
 {
     if (instance != nullptr)
-    return "A Gojira X Audio Unit instance is already loaded.";
+        return "A Gojira X Audio Unit instance is already loaded.";
 
     if (! pluginBundle.isDirectory() || ! pluginBundle.hasFileExtension (".component"))
         return "The bundled Gojira X Audio Unit is not a valid .component bundle.";

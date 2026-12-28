@@ -1,6 +1,9 @@
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#if JUCE_MAC
+ #include "MacNativeTitleBar.h"
+#endif
 
 namespace
 {
@@ -39,12 +42,19 @@ public:
     void initialise (const juce::String&) override
     {
         powerGuard = std::make_unique<AudioPowerGuard>();
-        mainWindow = std::make_unique<MainWindow>();
+
+        // Load the Audio Unit and create its editor first, so the window is
+        // created at the plug-in's exact size and only appears once ready.
+        auto content = std::make_unique<MainComponent>();
+        mainWindow = std::make_unique<MainWindow> (std::move (content));
     }
 
     void shutdown() override
     {
         mainWindow.reset();
+       #if JUCE_MAC
+        teardownMacNativeTitleBarStyle();
+       #endif
         powerGuard.reset();
     }
 
@@ -54,7 +64,7 @@ private:
     class MainWindow : public juce::DocumentWindow
     {
     public:
-        MainWindow()
+        explicit MainWindow (std::unique_ptr<MainComponent> content)
             : juce::DocumentWindow (
                 "Archetype Gojira X",
                 juce::Desktop::getInstance().getDefaultLookAndFeel()
@@ -62,10 +72,15 @@ private:
                 juce::DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new MainComponent(), true);
+            setContentOwned (content.release(), true);
             setResizable (false, false);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
+
+           #if JUCE_MAC
+            if (auto* peer = getPeer())
+                applyMacNativeTitleBarStyle (peer->getNativeHandle());
+           #endif
         }
 
         void closeButtonPressed() override

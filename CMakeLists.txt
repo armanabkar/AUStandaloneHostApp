@@ -71,6 +71,7 @@ target_sources(GojiraXStandalone PRIVATE
     src/PluginHost.cpp
     src/AudioEngine.cpp
     src/BundledAudioUnit.mm
+    src/MacNativeTitleBar.mm
 )
 
 target_compile_definitions(GojiraXStandalone PRIVATE

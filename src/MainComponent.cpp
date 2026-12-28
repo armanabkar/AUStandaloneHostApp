@@ -161,14 +161,14 @@ void MainComponent::loadBundledPlugin()
 
     addAndMakeVisible (*pluginEditor);
     pluginEditor->setTopLeftPosition (0, 0);
-    audioEngine.setProcessor (instance);
 
-    const juce::Component::SafePointer<MainComponent> safeThis (this);
-    juce::MessageManager::callAsync ([safeThis]
-    {
-        if (safeThis != nullptr)
-            safeThis->resizeWindowToPluginEditor();
-    });
+    // Adopt the plug-in editor's exact size before the window is shown, so the
+    // window never appears at the fallback size with an empty background border.
+    const auto editorWidth = juce::jmax (1, pluginEditor->getWidth());
+    const auto editorHeight = juce::jmax (1, pluginEditor->getHeight());
+    setSize (editorWidth, editorHeight);
+
+    audioEngine.setProcessor (instance);
 }
 
 void MainComponent::openAudioSettings()
@@ -205,15 +205,7 @@ void MainComponent::resizeWindowToPluginEditor()
     const auto editorHeight = juce::jmax (1, pluginEditor->getHeight());
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
-    {
         window->setContentComponentSize (editorWidth, editorHeight);
-
-        if (! windowCentred)
-        {
-            window->centreWithSize (window->getWidth(), window->getHeight());
-            windowCentred = true;
-        }
-    }
 }
 
 void MainComponent::showError (const juce::String& message)
