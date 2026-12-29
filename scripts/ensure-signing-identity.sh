@@ -22,7 +22,6 @@ set -euo pipefail
 
 IDENTITY="AUStandaloneHost Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-STORE_DIR="$HOME/Library/Application Support/AUStandaloneHost/signing"
 
 # Absolute paths: CMake invokes this script with a minimal PATH where
 # /usr/bin may be missing, and `security` only lives there.
@@ -32,9 +31,6 @@ if "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
     echo "$IDENTITY"
     exit 0
 fi
-
-mkdir -p "$STORE_DIR"
-chmod 700 "$STORE_DIR"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

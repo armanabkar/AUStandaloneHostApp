@@ -24,7 +24,7 @@ AudioEngine::~AudioEngine()
     deviceManager.removeAudioCallback (&player);
 }
 
-void AudioEngine::initialise (const juce::XmlElement* savedState)
+juce::String AudioEngine::initialise (const juce::XmlElement* savedState)
 {
     // Amp-sim host: expose physical inputs as well as stereo outputs.
     // DAWless originally targeted synths and therefore initialised with 0 inputs.
@@ -34,7 +34,7 @@ void AudioEngine::initialise (const juce::XmlElement* savedState)
     juce::AudioDeviceManager::AudioDeviceSetup preferredSetup;
     preferredSetup.bufferSize = firstRunBufferSize;
 
-    deviceManager.initialise (2, 2, savedState, true, {}, &preferredSetup);
+    const auto error = deviceManager.initialise (2, 2, savedState, true, {}, &preferredSetup);
 
     // On the first launch, enable all connected MIDI inputs. On later launches,
     // restore the user's saved MIDI input selection from the device-state XML.
@@ -43,6 +43,8 @@ void AudioEngine::initialise (const juce::XmlElement* savedState)
         for (const auto& device : juce::MidiInput::getAvailableDevices())
             deviceManager.setMidiInputDeviceEnabled (device.identifier, true);
     }
+
+    return error;
 }
 
 void AudioEngine::setProcessor (juce::AudioProcessor* processor)

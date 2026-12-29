@@ -39,9 +39,9 @@ requirement*, which is derived from the code signature:
   a brand-new app and macOS re-asks **after every build**.
 
 To avoid both, `CMakeLists.txt` creates a self-signed code-signing certificate
-once (`scripts/ensure-signing-identity.sh`, stored under
-`~/Library/Application Support/AUStandaloneHost/signing/`) and
-`scripts/sign-app-bundle.sh` seals every build with it as the last build step.
+once (`scripts/ensure-signing-identity.sh`, installed in your login keychain as
+`AUStandaloneHost Local Signing`) and `scripts/sign-app-bundle.sh` seals every
+build with it as the last build step.
 The designated requirement then becomes
 `identifier "com.austandalonehost.app" and certificate leaf = H"…"`, which is
 identical across rebuilds, so the grant sticks permanently.

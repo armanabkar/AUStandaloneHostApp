@@ -21,7 +21,9 @@ MainComponent::MainComponent()
     setSize (fallbackWidth, fallbackHeight);
 
     auto savedAudio = juce::XmlDocument::parse (audioDeviceStateFile());
-    audioEngine.initialise (savedAudio.get());
+    if (const auto audioError = audioEngine.initialise (savedAudio.get());
+        audioError.isNotEmpty())
+        showError ("Could not open the audio device:\n\n" + audioError);
 
    #if JUCE_MAC
     // Put all app commands in macOS's native application menu (the menu
@@ -65,6 +67,12 @@ MainComponent::~MainComponent()
 
     audioEngine.setProcessor (nullptr);
     pluginEditor.reset();
+}
+
+bool MainComponent::isAudioRunning() noexcept
+{
+    return audioEngine.getDeviceManager().getCurrentAudioDevice() != nullptr
+        && pluginHost.getInstance() != nullptr;
 }
 
 void MainComponent::paint (juce::Graphics& g)

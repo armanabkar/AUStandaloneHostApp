@@ -34,18 +34,23 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     // stereo-input plug-in does not end up with a silent second channel, but
     // skip the Audio Unit reconfiguration entirely when it is already mono,
     // which is the normal case and costs an extra property round-trip.
-    auto inputLayout = instance->getBusesLayout();
+    const auto inputLayout = instance->getBusesLayout();
     if (! inputLayout.inputBuses.isEmpty()
         && inputLayout.inputBuses.getFirst() != juce::AudioChannelSet::mono())
     {
-        inputLayout.inputBuses.set (0, juce::AudioChannelSet::mono());
-        instance->setBusesLayout (inputLayout);
+        auto monoInputLayout = inputLayout;
+        monoInputLayout.inputBuses.set (0, juce::AudioChannelSet::mono());
+
+        if (! instance->setBusesLayout (monoInputLayout))
+            DBG (appConfig::pluginName << ": could not reconfigure the first input bus to mono");
     }
 
-    if (instance->getTotalNumInputChannels() < 1 || instance->getTotalNumOutputChannels() < 1)
+    // An output bus is required to produce sound. An output-only plug-in is
+    // still valid: AudioProcessorPlayer feeds silence to any missing inputs.
+    if (instance->getTotalNumOutputChannels() < 1)
     {
         instance.reset();
-        return juce::String (appConfig::pluginName) + " did not expose an audio input and output bus.";
+        return juce::String (appConfig::pluginName) + " did not expose an audio output bus.";
     }
 
     return {};

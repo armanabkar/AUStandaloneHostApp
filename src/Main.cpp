@@ -48,12 +48,16 @@ public:
 
     void initialise (const juce::String&) override
     {
-        powerGuard = std::make_unique<AudioPowerGuard>();
-
         // Load the Audio Unit and create its editor first, so the window is
         // created at the plug-in's exact size and only appears once ready.
         auto content = std::make_unique<MainComponent>();
+        auto* mainComponent = content.get();
         mainWindow = std::make_unique<MainWindow> (std::move (content));
+
+        // Only prevent idle sleep once both the audio device and the plug-in
+        // are up; a failed load should not keep the Mac awake unnecessarily.
+        if (mainComponent->isAudioRunning())
+            powerGuard = std::make_unique<AudioPowerGuard>();
     }
 
     void shutdown() override
@@ -64,8 +68,6 @@ public:
        #endif
         powerGuard.reset();
     }
-
-    void systemRequestedQuit() override { quit(); }
 
 private:
     class MainWindow : public juce::DocumentWindow

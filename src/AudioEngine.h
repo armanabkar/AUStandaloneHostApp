@@ -7,7 +7,7 @@ public:
     AudioEngine();
     ~AudioEngine();
 
-    void initialise (const juce::XmlElement* savedState);
+    juce::String initialise (const juce::XmlElement* savedState);
     void setProcessor (juce::AudioProcessor* processor);
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }

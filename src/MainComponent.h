@@ -16,6 +16,8 @@ public:
     void resized() override;
     void childBoundsChanged (juce::Component*) override;
 
+    bool isAudioRunning() noexcept;
+
     juce::StringArray getMenuBarNames() override;
     juce::PopupMenu getMenuForIndex (int topLevelMenuIndex,
                                      const juce::String& menuName) override;
