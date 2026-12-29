@@ -147,7 +147,7 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
     return {};
 }
 
-// Called by the small JUCE AU-host patch in CMakeLists.txt. Returning the retained
+// Called by the JUCE AU-host patch in cmake/patches/. Returning the retained
 // component reference bypasses a global lookup that could select another installed
 // copy with the same four-character Audio Unit identifier.
 extern "C" AudioComponent AUStandaloneHostGetBundledAudioComponent (const AudioComponentDescription*);

@@ -27,7 +27,8 @@ CODESIGN=/usr/bin/codesign
 
 SIGN=(--force --timestamp=none --identifier "$BUNDLE_ID")
 
-if "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+if "$SECURITY" find-identity -p codesigning "$KEYCHAIN" 2>/dev/null \
+    | grep -F "\"$IDENTITY\"" >/dev/null; then
     SIGN+=(--sign "$IDENTITY")
 else
     SIGN+=(--sign -)

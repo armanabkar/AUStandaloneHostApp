@@ -16,8 +16,6 @@ public:
     void resized() override;
     void childBoundsChanged (juce::Component*) override;
 
-    bool isAudioRunning() noexcept;
-
     juce::StringArray getMenuBarNames() override;
     juce::PopupMenu getMenuForIndex (int topLevelMenuIndex,
                                      const juce::String& menuName) override;
@@ -33,6 +31,7 @@ private:
     AudioEngine audioEngine;
     PluginHost pluginHost;
     std::unique_ptr<juce::AudioProcessorEditor> pluginEditor;
+    juce::Component::SafePointer<juce::DialogWindow> audioSettingsWindow;
 
     static constexpr int fallbackWidth = 1100;
     static constexpr int fallbackHeight = 700;

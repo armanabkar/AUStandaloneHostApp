@@ -18,6 +18,7 @@ namespace
 
 MainComponent::MainComponent()
 {
+    setOpaque (true);
     setSize (fallbackWidth, fallbackHeight);
 
     auto savedAudio = juce::XmlDocument::parse (audioDeviceStateFile());
@@ -25,23 +26,22 @@ MainComponent::MainComponent()
         audioError.isNotEmpty())
         showError ("Could not open the audio device:\n\n" + audioError);
 
-   #if JUCE_MAC
     // Put all app commands in macOS's native application menu (the menu
     // bearing the app name). Do not create another top-level JUCE menu.
     juce::PopupMenu appMenu;
     appMenu.addItem (audioSettingsMenuItem, "Audio / MIDI Settings");
     juce::MenuBarModel::setMacMainMenu (this, &appMenu);
-   #endif
 
     loadBundledPlugin();
 }
 
 MainComponent::~MainComponent()
 {
-   #if JUCE_MAC
+    if (auto* settingsWindow = audioSettingsWindow.getComponent())
+        delete settingsWindow;
+
     if (juce::MenuBarModel::getMacMainMenu() == this)
         juce::MenuBarModel::setMacMainMenu (nullptr);
-   #endif
 
     if (auto state = audioEngine.getDeviceManager().createStateXml())
     {
@@ -67,12 +67,6 @@ MainComponent::~MainComponent()
 
     audioEngine.setProcessor (nullptr);
     pluginEditor.reset();
-}
-
-bool MainComponent::isAudioRunning() noexcept
-{
-    return audioEngine.getDeviceManager().getCurrentAudioDevice() != nullptr
-        && pluginHost.getInstance() != nullptr;
 }
 
 void MainComponent::paint (juce::Graphics& g)
@@ -134,8 +128,8 @@ void MainComponent::loadBundledPlugin()
     {
         showError (
             juce::String (appConfig::pluginName) + " AU was not found.\n\n"
-            "Place the complete '" + appConfig::pluginName + ".component' bundle inside the "
-            "project's assets/ folder, then re-run CMake and build again.");
+            "The app bundle is missing its bundled plug-in component. "
+            "Rebuild or reinstall the app.");
         return;
     }
 
@@ -193,6 +187,12 @@ void MainComponent::loadBundledPlugin()
 
 void MainComponent::openAudioSettings()
 {
+    if (audioSettingsWindow != nullptr)
+    {
+        audioSettingsWindow->toFront (true);
+        return;
+    }
+
     auto* panel = new juce::AudioDeviceSelectorComponent (
         audioEngine.getDeviceManager(),
         /* minInputs */  1,
@@ -213,7 +213,7 @@ void MainComponent::openAudioSettings()
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
     options.resizable = true;
-    options.launchAsync();
+    audioSettingsWindow = options.launchAsync();
 }
 
 void MainComponent::resizeWindowToPluginEditor()

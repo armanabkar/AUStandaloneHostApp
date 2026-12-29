@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="${ROOT}/build-xcode"
-# Written by CMakeLists.txt at configure time; read here before configuring.
-STAMP_FILE="${BUILD_DIR}/.bundled-au-name"
+# Written by CMakeLists.txt at configure time.
+APP_NAME_FILE="${BUILD_DIR}/.app-name"
 
 shopt -s nullglob
 AU_BUNDLES=("${ROOT}"/assets/*.component)
@@ -13,21 +13,6 @@ shopt -u nullglob
 if [ ${#AU_BUNDLES[@]} -eq 0 ]; then
     echo "No .component bundle found in assets/. Copy your AUv2 plug-in bundle there first." >&2
     exit 1
-fi
-
-AU_BUNDLE="${AU_BUNDLES[0]}"
-AU_NAME="$(basename "$AU_BUNDLE" .component)"
-# Must match what CMakeLists.txt writes into the stamp, extension included.
-AU_BUNDLE_NAME="$(basename "$AU_BUNDLE")"
-
-# Resolve the product name exactly the way CMake does, so we can pick the right
-# .app out of the artefacts folder afterwards.
-APP_NAME="$(plutil -extract CFBundleName raw -o - "$AU_BUNDLE/Contents/Info.plist" 2>/dev/null || true)"
-if [ -z "$APP_NAME" ]; then
-    APP_NAME="$(plutil -extract CFBundleDisplayName raw -o - "$AU_BUNDLE/Contents/Info.plist" 2>/dev/null || true)"
-fi
-if [ -z "$APP_NAME" ]; then
-    APP_NAME="$AU_NAME"
 fi
 
 # Drop everything that belongs to the previous configuration while keeping
@@ -56,20 +41,14 @@ if [ -f "${BUILD_DIR}/CMakeCache.txt" ]; then
     fi
 fi
 
-# A different .component in assets/ means a different plug-in: the product name,
-# the generated AppConfig.h, the icon and the bundle embedded in Resources all
-# change with it. Anything left over from the previous plug-in would still be
-# rebuilt and launched, so purge the cache and build from scratch instead.
-if [ -f "$STAMP_FILE" ]; then
-    PREVIOUS_AU_NAME="$(cat "$STAMP_FILE")"
-    if [ "$PREVIOUS_AU_NAME" != "$AU_BUNDLE_NAME" ]; then
-        echo "Bundled plug-in changed (${PREVIOUS_AU_NAME} -> ${AU_BUNDLE_NAME})."
-        echo "Purging ${BUILD_DIR} so the previous plug-in cannot be rebuilt or launched..."
-        purge_build_dir
-    fi
-fi
-
 cmake -S "$ROOT" -B "$BUILD_DIR" -G Xcode -DCMAKE_BUILD_TYPE=Release
+
+if [ ! -f "$APP_NAME_FILE" ]; then
+    echo "CMake did not write the resolved app name to ${APP_NAME_FILE}" >&2
+    exit 1
+fi
+APP_NAME="$(cat "$APP_NAME_FILE")"
+
 cmake --build "$BUILD_DIR" --config Release -j
 
 APP_PATH="${BUILD_DIR}/AUStandaloneHost_artefacts/Release/${APP_NAME}.app"

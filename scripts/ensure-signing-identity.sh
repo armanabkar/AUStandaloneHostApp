@@ -27,9 +27,23 @@ KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 # /usr/bin may be missing, and `security` only lives there.
 SECURITY=/usr/bin/security
 
-if "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+identity_exists()
+{
+    # find-identity checks for both the certificate and its private key; -v is
+    # deliberately omitted because this local certificate is not trusted.
+    "$SECURITY" find-identity -p codesigning "$KEYCHAIN" 2>/dev/null \
+        | grep -F "\"$IDENTITY\"" >/dev/null
+}
+
+if identity_exists; then
     echo "$IDENTITY"
     exit 0
+fi
+
+# A certificate without a usable private key cannot sign. Remove such a stale
+# certificate so importing a fresh identity does not leave an ambiguous match.
+if "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+    "$SECURITY" delete-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1 || true
 fi
 
 TMP="$(mktemp -d)"
@@ -69,11 +83,14 @@ fi
 #
 # -T scopes the private key's ACL to /usr/bin/codesign so signing never pops a
 # "wants to use your key in your keychain" dialog in the middle of a build.
-"$SECURITY" import "$TMP/cert.pem" -k "$KEYCHAIN" >/dev/null 2>&1
-"$SECURITY" import "$TMP/key.pem"  -k "$KEYCHAIN" -T /usr/bin/codesign >/dev/null 2>&1
-
-if ! "$SECURITY" find-certificate -c "$IDENTITY" "$KEYCHAIN" >/dev/null 2>&1; then
+if ! "$SECURITY" import "$TMP/cert.pem" -k "$KEYCHAIN" >/dev/null 2>&1 \
+   || ! "$SECURITY" import "$TMP/key.pem" -k "$KEYCHAIN" -T /usr/bin/codesign >/dev/null 2>&1; then
     echo "warning: could not install the local code-signing certificate; the app will be ad-hoc signed" >&2
+    exit 1
+fi
+
+if ! identity_exists; then
+    echo "warning: the local code-signing identity is not usable; the app will be ad-hoc signed" >&2
     exit 1
 fi
 

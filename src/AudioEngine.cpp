@@ -1,16 +1,12 @@
 #include "AudioEngine.h"
+#include "AppConfig.h"
 
-namespace
-{
-    // First-launch buffer size. Audio interfaces default to large buffers
-    // (often 512-4096 samples), which is plainly audible as latency when
-    // playing through an amp sim. A saved device state always overrides this,
-    // so whatever is chosen in Audio / MIDI Settings wins from then on.
-    constexpr int firstRunBufferSize = 128;
-}
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
 
 AudioEngine::AudioEngine()
 {
+    deviceManager.addChangeListener (this);
     deviceManager.addAudioCallback (&player);
 
     // An empty identifier means: forward MIDI from every enabled input.
@@ -22,23 +18,28 @@ AudioEngine::~AudioEngine()
 {
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
     deviceManager.removeAudioCallback (&player);
+    deviceManager.removeChangeListener (this);
+
+    if (powerAssertionID != kIOPMNullAssertionID)
+        IOPMAssertionRelease (powerAssertionID);
 }
 
 juce::String AudioEngine::initialise (const juce::XmlElement* savedState)
 {
     // Amp-sim host: expose physical inputs as well as stereo outputs.
-    // DAWless originally targeted synths and therefore initialised with 0 inputs.
-    //
-    // The preferred setup is only consulted when there is no saved state, so
-    // this costs no extra device open on later launches.
-    juce::AudioDeviceManager::AudioDeviceSetup preferredSetup;
-    preferredSetup.bufferSize = firstRunBufferSize;
+    // On the first launch leave the sample rate and buffer size at the device
+    // defaults. Once a saved setup exists, restore the user's choices and never
+    // replace missing values with hard-coded defaults.
+    const bool hasSavedState = savedState != nullptr
+                            && savedState->hasTagName ("DEVICESETUP");
 
-    const auto error = deviceManager.initialise (2, 2, savedState, true, {}, &preferredSetup);
+    const auto error = deviceManager.initialise (
+        2, 2, hasSavedState ? savedState : nullptr, true);
 
-    // On the first launch, enable all connected MIDI inputs. On later launches,
-    // restore the user's saved MIDI input selection from the device-state XML.
-    if (savedState == nullptr)
+    // On the first launch (or with an unusable state file), enable all connected
+    // MIDI inputs. On later launches the saved device-state XML restores the
+    // user's MIDI input selection.
+    if (! hasSavedState)
     {
         for (const auto& device : juce::MidiInput::getAvailableDevices())
             deviceManager.setMidiInputDeviceEnabled (device.identifier, true);
@@ -50,6 +51,49 @@ juce::String AudioEngine::initialise (const juce::XmlElement* savedState)
 void AudioEngine::setProcessor (juce::AudioProcessor* processor)
 {
     player.setProcessor (processor);
+    processorAttached = processor != nullptr;
+    updatePowerAssertion();
+}
+
+void AudioEngine::changeListenerCallback (juce::ChangeBroadcaster* source)
+{
+    if (source == &deviceManager)
+        updatePowerAssertion();
+}
+
+void AudioEngine::updatePowerAssertion()
+{
+    const bool shouldHold = processorAttached
+                         && deviceManager.getCurrentAudioDevice() != nullptr;
+    const bool isHeld = powerAssertionID != kIOPMNullAssertionID;
+
+    if (shouldHold == isHeld)
+        return;
+
+    if (! shouldHold)
+    {
+        IOPMAssertionRelease (powerAssertionID);
+        powerAssertionID = kIOPMNullAssertionID;
+        return;
+    }
+
+    // The display may turn off, but the system must not idle-sleep while the
+    // amp is running.
+    CFStringRef reason = CFStringCreateWithCString (
+        kCFAllocatorDefault, appConfig::pluginName, kCFStringEncodingUTF8);
+    if (reason == nullptr)
+        return;
+
+    IOPMAssertionID newAssertionID = kIOPMNullAssertionID;
+    const IOReturn result = IOPMAssertionCreateWithName (
+        kIOPMAssertPreventUserIdleSystemSleep,
+        kIOPMAssertionLevelOn,
+        reason,
+        &newAssertionID);
+    CFRelease (reason);
+
+    if (result == kIOReturnSuccess)
+        powerAssertionID = newAssertionID;
 }
 
 double AudioEngine::getSampleRate() const

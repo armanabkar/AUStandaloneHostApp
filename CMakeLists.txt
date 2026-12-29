@@ -32,8 +32,6 @@ endif()
 # the bundle embedded at build time. When a different plug-in is dropped in,
 # everything generated for the previous one has to go, otherwise the old app
 # bundle survives inside <target>_artefacts and is what gets launched.
-# build_macos.sh reads the same stamp and additionally drops the CMake cache,
-# so a plain `./build_macos.sh` after a swap also starts from a clean slate.
 set(AU_STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/.bundled-au-name")
 if(EXISTS "${AU_STAMP_FILE}")
     file(READ "${AU_STAMP_FILE}" PREVIOUS_AU_NAME)
@@ -76,6 +74,10 @@ endif()
 if(APP_NAME STREQUAL "")
     get_filename_component(APP_NAME "${AU_BUNDLE}" NAME_WE)
 endif()
+
+# build_macos.sh reads this instead of parsing the plug-in's Info.plist again.
+set(APP_NAME_STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/.app-name")
+file(WRITE "${APP_NAME_STAMP_FILE}" "${APP_NAME}")
 
 set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${GENERATED_DIR}")
@@ -130,49 +132,37 @@ endif()
 message(STATUS "Hosting plug-in: ${APP_NAME}")
 message(STATUS "App icon: ${APP_ICON_SOURCE}")
 
+# JUCE's stock AU host resolves components globally by type/subtype/manufacturer,
+# which can select another installed copy of the same AU. The pinned JUCE source
+# is patched during FetchContent population so it asks our host for the exact
+# AudioComponent registered from the app-bundled .component instead.
+set(JUCE_VERSION "8.0.4")
+set(JUCE_GIT_COMMIT "51d11a2be6d5c97ccf12b4e5e827006e19f0555a")
 include(FetchContent)
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+    GIT_TAG ${JUCE_GIT_COMMIT}
     GIT_SHALLOW TRUE
+    PATCH_COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=<SOURCE_DIR>"
+        "-DPATCH_FILE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/juce-${JUCE_VERSION}-bundled-au.patch"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/apply-patch.cmake"
 )
 FetchContent_MakeAvailable(JUCE)
 
-# Patch JUCE's AudioUnitPluginFormat so it resolves only the bundled AU.
+# Fail early with a clear message if a cached checkout was not patched.
 set(BUNDLED_AU_SYMBOL "AUStandaloneHostGetBundledAudioComponent")
 set(JUCE_AU_FORMAT_SOURCE
     "${juce_SOURCE_DIR}/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm")
 if(NOT EXISTS "${JUCE_AU_FORMAT_SOURCE}")
-    message(FATAL_ERROR "Could not find JUCE's AudioUnitPluginFormat.mm to apply the bundled-AU host patch.")
+    message(FATAL_ERROR "Could not find JUCE's AudioUnitPluginFormat.mm in ${juce_SOURCE_DIR}.")
 endif()
-
 file(READ "${JUCE_AU_FORMAT_SOURCE}" JUCE_AU_FORMAT_CONTENT)
 if(NOT JUCE_AU_FORMAT_CONTENT MATCHES "${BUNDLED_AU_SYMBOL}")
-    set(JUCE_AU_NAMESPACE_ANCHOR "namespace juce\n{")
-    set(JUCE_AU_NAMESPACE_PATCH
-        "namespace juce\n{\nextern \"C\" AudioComponent ${BUNDLED_AU_SYMBOL} (const AudioComponentDescription*);\n")
-    string(FIND "${JUCE_AU_FORMAT_CONTENT}" "${JUCE_AU_NAMESPACE_ANCHOR}" JUCE_AU_NAMESPACE_POSITION)
-    if(JUCE_AU_NAMESPACE_POSITION EQUAL -1)
-        message(FATAL_ERROR "JUCE AU source layout changed; could not insert the bundled-component declaration.")
-    endif()
-
-    string(REPLACE "${JUCE_AU_NAMESPACE_ANCHOR}" "${JUCE_AU_NAMESPACE_PATCH}"
-        JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
-
-    set(JUCE_AU_LOOKUP_ORIGINAL
-        "if ((auComponent = AudioComponentFindNext (nullptr, &componentDesc)) == nullptr)")
-    set(JUCE_AU_LOOKUP_PATCH
-        "if ((auComponent = ${BUNDLED_AU_SYMBOL} (&componentDesc)) == nullptr)")
-    string(FIND "${JUCE_AU_FORMAT_CONTENT}" "${JUCE_AU_LOOKUP_ORIGINAL}" JUCE_AU_LOOKUP_POSITION)
-    if(JUCE_AU_LOOKUP_POSITION EQUAL -1)
-        message(FATAL_ERROR "JUCE AU source layout changed; could not patch component resolution.")
-    endif()
-
-    string(REPLACE "${JUCE_AU_LOOKUP_ORIGINAL}" "${JUCE_AU_LOOKUP_PATCH}"
-        JUCE_AU_FORMAT_CONTENT "${JUCE_AU_FORMAT_CONTENT}")
-
-    file(WRITE "${JUCE_AU_FORMAT_SOURCE}" "${JUCE_AU_FORMAT_CONTENT}")
+    message(FATAL_ERROR
+        "The JUCE checkout at ${juce_SOURCE_DIR} is missing the bundled-AU patch. "
+        "Delete ${juce_SOURCE_DIR} and configure again.")
 endif()
 
 # macOS keys the microphone permission to this identifier plus the code

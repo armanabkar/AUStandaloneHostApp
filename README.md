@@ -15,11 +15,11 @@ footswitch — are in the macOS application menu under **Audio / MIDI Settings**
 ### Swapping the plug-in
 
 Drop a different `.component` into `assets/` and run `./build_macos.sh` again.
-Both the script and CMake detect the change (`.bundled-au-name` stamp), delete
-everything generated for the previous plug-in — CMake cache, generated headers,
-old app bundles — and rebuild from scratch, so the old plug-in's app is never
-rebuilt or launched. The JUCE checkout in `build-xcode/_deps` is kept, so no
-re-download happens.
+CMake detects the change (`.bundled-au-name` stamp), deletes everything
+generated for the previous plug-in — generated headers and old app bundles —
+and rebuilds with the new name and embedded bundle, so the old plug-in's app
+is never rebuilt or launched. The JUCE checkout in `build-xcode/_deps` is kept,
+so no re-download happens.
 
 Everything is derived from the bundle: the app name comes from its
 `CFBundleName` (falling back to the `.component` filename), the icon from its
@@ -57,8 +57,8 @@ the identity changes from `cdhash` to certificate-based exactly once.
 
 * Build with **Release** (`./build_macos.sh` does this). A Debug build compiles
   JUCE without optimisation and uses noticeably more CPU.
-* The first launch opens the interface with a 128-sample buffer for low
-  latency; later launches restore whatever you choose in *Audio / MIDI
+* The first launch uses the audio device's default sample rate and buffer
+  size; later launches always restore whatever you choose in *Audio / MIDI
   Settings*.
 * `JUCE_WEB_BROWSER` and `JUCE_USE_CURL` are disabled and only the AU host
   format is compiled in, so no VST3/LV2/ARA/scan machinery is linked.
@@ -67,9 +67,9 @@ the identity changes from `cdhash` to certificate-based exactly once.
 
 | Path | Purpose |
 | --- | --- |
-| `src/Main.cpp` | App entry point, window, idle-sleep power assertion |
+| `src/Main.cpp` | App entry point and main window |
 | `src/MainComponent.*` | Window content, plug-in loading, state save/restore |
-| `src/AudioEngine.*` | Audio device + `AudioProcessorPlayer` wiring |
+| `src/AudioEngine.*` | Audio device, `AudioProcessorPlayer` wiring, idle-sleep power assertion |
 | `src/PluginHost.*` | Creating the Audio Unit instance from the bundled `.component` |
 | `src/BundledAudioUnit.mm` | Registering the in-bundle AU factory with Core Audio |
 | `src/MacNativeTitleBar.*` | Dark native title bar with a centred title |

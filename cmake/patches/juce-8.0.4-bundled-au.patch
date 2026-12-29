@@ -1,0 +1,21 @@
+diff --git a/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm b/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
+index 1008231af..7c908f43b 100644
+--- a/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
++++ b/modules/juce_audio_processors/format_types/juce_AudioUnitPluginFormat.mm
+@@ -55,6 +55,7 @@
+ 
+ namespace juce
+ {
++extern "C" AudioComponent AUStandaloneHostGetBundledAudioComponent (const AudioComponentDescription*);
+ 
+ // Change this to disable logging of various activities
+ #ifndef AU_LOGGING
+@@ -553,7 +554,7 @@ static AudioComponentResult getAudioComponent (AudioUnitPluginFormat& format, co
+         return AudioComponentResult { errMessage };
+     }
+ 
+-    if ((auComponent = AudioComponentFindNext (nullptr, &componentDesc)) == nullptr)
++    if ((auComponent = AUStandaloneHostGetBundledAudioComponent (&componentDesc)) == nullptr)
+     {
+         return AudioComponentResult { errMessage };
+     }
