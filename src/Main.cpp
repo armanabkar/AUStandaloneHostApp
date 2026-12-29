@@ -20,7 +20,6 @@ public:
 
     void shutdown() override
     {
-        teardownMacNativeTitleBarStyle();
         mainWindow.reset();
     }
 

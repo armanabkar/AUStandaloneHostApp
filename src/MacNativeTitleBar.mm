@@ -2,60 +2,64 @@
 
 #import <AppKit/AppKit.h>
 
-@interface MacNativeTitleBarObserver : NSObject
-- (void) centreTitleInWindow: (NSWindow*) window;
-- (void) windowLayoutChanged: (NSNotification*) notification;
-@end
-
-@implementation MacNativeTitleBarObserver
-
-- (void) centreTitleInWindow: (NSWindow*) window
-{
-    if (window == nil)
-        return;
-
-    // AppKit draws the native window title in an NSTextField inside the title
-    // bar, left-aligned next to the traffic-light buttons. Moving it
-    // horizontally keeps the native title bar, its buttons and its styling.
-    NSView* themeFrame = [window contentView].superview;
-    NSMutableArray<NSView*>* pending = [NSMutableArray arrayWithObject: themeFrame];
-    NSTextField* titleField = nil;
-
-    while (pending.count > 0 && titleField == nil)
-    {
-        NSView* view = [pending lastObject];
-        [pending removeLastObject];
-
-        if ([view isKindOfClass:[NSTextField class]])
-        {
-            NSTextField* field = (NSTextField*) view;
-            if ([field.stringValue isEqualToString: window.title])
-                titleField = field;
-        }
-
-        [pending addObjectsFromArray: view.subviews];
-    }
-
-    NSView* container = titleField.superview;
-    if (titleField == nil || container == nil)
-        return;
-
-    NSRect frame = titleField.frame;
-    frame.origin.x = (container.bounds.size.width - frame.size.width) * 0.5f;
-    titleField.frame = frame;
-}
-
-- (void) windowLayoutChanged: (NSNotification*) notification
-{
-    [self centreTitleInWindow: notification.object];
-}
-
-@end
-
 namespace
 {
-    // Kept alive for the lifetime of the app so NSNotificationCenter can reach it.
-    MacNativeTitleBarObserver* titleBarObserver = nil;
+    NSTextField* findNativeTitleField (NSWindow* window)
+    {
+        NSView* themeFrame = window.contentView.superview;
+
+        if (themeFrame == nil)
+            return nil;
+
+        NSMutableArray<NSView*>* pending = [NSMutableArray arrayWithObject: themeFrame];
+
+        while (pending.count > 0)
+        {
+            NSView* view = pending.lastObject;
+            [pending removeLastObject];
+
+            if ([view isKindOfClass: [NSTextField class]]
+                && [((NSTextField*) view).stringValue isEqualToString: window.title])
+            {
+                return (NSTextField*) view;
+            }
+
+            [pending addObjectsFromArray: view.subviews];
+        }
+
+        return nil;
+    }
+
+    void centreTitleField (NSTextField* titleField)
+    {
+        NSView* titlebarView = titleField.superview;
+
+        if (titlebarView == nil)
+            return;
+
+        // AppKit lays out the title using autoresizing-mask constraints that
+        // pin it next to the traffic lights. Replacing those constraints with
+        // centring constraints lets AppKit's own layout passes keep the native
+        // title centred without fighting it by moving the frame manually.
+        NSMutableArray<NSLayoutConstraint*>* oldConstraints = [NSMutableArray array];
+
+        for (NSLayoutConstraint* constraint in titlebarView.constraints)
+        {
+            if (constraint.firstItem == titleField || constraint.secondItem == titleField)
+                [oldConstraints addObject: constraint];
+        }
+
+        [NSLayoutConstraint deactivateConstraints: oldConstraints];
+
+        titleField.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [NSLayoutConstraint activateConstraints: @[
+            [titleField.centerXAnchor constraintEqualToAnchor: titlebarView.centerXAnchor],
+            [titleField.centerYAnchor constraintEqualToAnchor: titlebarView.centerYAnchor],
+            [titleField.widthAnchor constraintLessThanOrEqualToAnchor: titlebarView.widthAnchor
+                                                             constant: -140.0]
+        ]];
+    }
 }
 
 void applyMacNativeTitleBarStyle (void* nativeViewHandle)
@@ -70,47 +74,25 @@ void applyMacNativeTitleBarStyle (void* nativeViewHandle)
     // even when the system is in light mode. JUCE forces Aqua on the content
     // view, so override that too for a consistent dark window appearance.
     NSAppearance* darkAppearance = [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua];
+
     if (darkAppearance != nil)
     {
         window.appearance = darkAppearance;
         view.appearance = darkAppearance;
     }
 
-    if (titleBarObserver == nil)
+    if (NSTextField* titleField = findNativeTitleField (window))
     {
-        titleBarObserver = [[MacNativeTitleBarObserver alloc] init];
-
-        // Observe notifications instead of replacing JUCE's NSWindowDelegate.
-        for (NSString* name in @[ NSWindowDidResizeNotification,
-                                  NSWindowDidBecomeKeyNotification,
-                                  NSWindowDidEnterFullScreenNotification,
-                                  NSWindowDidExitFullScreenNotification ])
-        {
-            [[NSNotificationCenter defaultCenter] addObserver: titleBarObserver
-                                                     selector: @selector (windowLayoutChanged:)
-                                                         name: name
-                                                       object: window];
-        }
+        centreTitleField (titleField);
     }
-
-    [titleBarObserver centreTitleInWindow: window];
-
-    // Run once more after AppKit's initial layout pass has settled.
-    dispatch_async (dispatch_get_main_queue(), ^
+    else
     {
-        if (titleBarObserver != nil)
-            [titleBarObserver centreTitleInWindow: window];
-    });
-}
-
-void teardownMacNativeTitleBarStyle()
-{
-    if (titleBarObserver == nil)
-        return;
-
-    [[NSNotificationCenter defaultCenter] removeObserver: titleBarObserver];
-   #if ! __has_feature (objc_arc)
-    [titleBarObserver release];
-   #endif
-    titleBarObserver = nil;
+        // The titlebar is normally ready once the window is visible, but retry
+        // once if AppKit has not populated it yet.
+        dispatch_async (dispatch_get_main_queue(), ^
+        {
+            if (NSTextField* field = findNativeTitleField (window))
+                centreTitleField (field);
+        });
+    }
 }
