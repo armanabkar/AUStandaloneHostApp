@@ -1,76 +1,78 @@
 # AUStandaloneHost
 
-A macOS standalone host for a single bundled Audio Unit (AUv2) amp-sim plug-in
-(Neural DSP, STL Tones, Mesa Boogie, …), built with JUCE. It hosts the plug-in
-in-process so a plug-in you'd normally use inside a DAW runs as its own app.
+A macOS app that runs one bundled AUv2 amp-sim plug-in (Neural DSP, STL Tones,
+Mesa Boogie, …) as a standalone app — no DAW needed. Built with JUCE
+(pinned to 8.0.4); requires macOS 12+ and Xcode.
 
-## Usage
+## Build and run
 
-1. Copy the complete `.component` plug-in bundle into `assets/`.
-2. Run `./build_macos.sh` (requires macOS and Xcode).
+1. Put the plug-in's `.component` bundle in `assets/`.
+2. Run `./build_macos.sh` (Release build; first configure downloads JUCE).
 
-Audio/MIDI settings — including sample rate, buffer size and MIDI inputs for a
-footswitch — are in the macOS application menu under **Audio / MIDI Settings**.
+Audio device, sample rate, buffer size and MIDI inputs (e.g. a footswitch) are
+set under **Audio / MIDI Settings** in the application menu. Choices are
+restored on every launch; deleting `~/Library/<Plug-in Name>/` resets them
+(it holds `audio-device.xml` and `plugin-state.bin`).
 
-### Swapping the plug-in
+**Swapping plug-ins:** replace the `.component` in `assets/` and rebuild.
+CMake notices the change, discards the previous plug-in's app, and derives the
+new app name, icon and AU identifier from the bundle. The JUCE checkout in
+`build-xcode/_deps` is kept, so nothing is re-downloaded.
 
-Drop a different `.component` into `assets/` and run `./build_macos.sh` again.
-CMake detects the change (`.bundled-au-name` stamp), deletes everything
-generated for the previous plug-in — generated headers and old app bundles —
-and rebuilds with the new name and embedded bundle, so the old plug-in's app
-is never rebuilt or launched. The JUCE checkout in `build-xcode/_deps` is kept,
-so no re-download happens.
+## How it works
 
-Everything is derived from the bundle: the app name comes from its
-`CFBundleName` (falling back to the `.component` filename), the icon from its
-`CFBundleIconFile` (falling back to `assets/app-icon.png`), and the AU
-identifier from its `AudioComponents` entry.
+- `BundledAudioUnit` registers the in-bundle AU factory with Core Audio, and a
+  small patch to JUCE (see `cmake/`) makes the host instantiate exactly that
+  copy — never a separately installed copy of the same plug-in.
+- `PluginHost` creates a single plug-in instance (no scanning) and forces the
+  first input bus to mono, as amp sims expect a guitar input.
+- `AudioEngine` wires the device and all enabled MIDI inputs through JUCE's
+  `AudioProcessorPlayer`, and holds a power assertion so the Mac does not
+  idle-sleep mid-session. Plug-in state is saved on quit and restored on launch.
 
 ## Microphone permission
 
-The app asks macOS for microphone access because it plays audio through the
-interface's input. macOS stores that grant against the app's *designated
-requirement*, which is derived from the code signature:
-
-* A bare linker/ad-hoc signature leaves the bundle unsealed
-  (`Info.plist=not bound`, `Sealed Resources=none`), so TCC cannot persist the
-  grant at all and re-asks on **every launch**.
-* An ad-hoc signature embeds a per-build `cdhash`, so every rebuild looks like
-  a brand-new app and macOS re-asks **after every build**.
-
-To avoid both, `CMakeLists.txt` creates a self-signed code-signing certificate
-once (`scripts/ensure-signing-identity.sh`, installed in your login keychain as
-`AUStandaloneHost Local Signing`) and `scripts/sign-app-bundle.sh` seals every
-build with it as the last build step.
-The designated requirement then becomes
-`identifier "com.austandalonehost.app" and certificate leaf = H"…"`, which is
-identical across rebuilds, so the grant sticks permanently.
-
-The certificate is local-only and trusted by nobody; it exists purely to give
-the app a stable identity. If it can't be created the build falls back to
-ad-hoc signing and you will be re-asked after each rebuild.
-
-**Expect one final microphone prompt after the first build with this setup** —
-the identity changes from `cdhash` to certificate-based exactly once.
+macOS ties the mic grant to the app's code signature. To keep it stable across
+rebuilds, the build creates a local self-signed identity once
+(`scripts/ensure-signing-identity.sh`, stored in your login keychain) and seals
+every build with it (`scripts/sign-app-bundle.sh`). Expect **one** mic prompt
+after the first build; after that the grant sticks. If the identity can't be
+created, builds fall back to ad-hoc signing and macOS re-asks after each rebuild.
 
 ## Performance notes
 
-* Build with **Release** (`./build_macos.sh` does this). A Debug build compiles
-  JUCE without optimisation and uses noticeably more CPU.
-* The first launch uses the audio device's default sample rate and buffer
-  size; later launches always restore whatever you choose in *Audio / MIDI
-  Settings*.
-* `JUCE_WEB_BROWSER` and `JUCE_USE_CURL` are disabled and only the AU host
-  format is compiled in, so no VST3/LV2/ARA/scan machinery is linked.
+- Always build Release (`build_macos.sh` does); Debug JUCE is unoptimised.
+- Unused JUCE parts (web browser, curl, FLAC/OGG/MP3, VST/VST3/LADSPA hosting,
+  scanning) are compiled out; only the AU host format is linked.
+- Rebuilding with unchanged app contents reuses the cached code signature
+  instead of re-sealing the ~243 MB bundle (see `cmake/sign-if-needed.cmake`).
 
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
 | `src/Main.cpp` | App entry point and main window |
-| `src/MainComponent.*` | Window content, plug-in loading, state save/restore |
-| `src/AudioEngine.*` | Audio device, `AudioProcessorPlayer` wiring, idle-sleep power assertion |
-| `src/PluginHost.*` | Creating the Audio Unit instance from the bundled `.component` |
-| `src/BundledAudioUnit.mm` | Registering the in-bundle AU factory with Core Audio |
-| `src/MacNativeTitleBar.*` | Dark native title bar with a centred title |
-| `scripts/` | Signing identity creation and bundle sealing |
+| `src/MainComponent.*` | Window content, plug-in load, state save/restore, settings menu |
+| `src/AudioEngine.*` | Audio device, MIDI forwarding, idle-sleep power assertion |
+| `src/PluginHost.*` | Creates the single AU instance from the bundled `.component` |
+| `src/BundledAudioUnit.*` | Registers the in-bundle AU factory; supplies the component the patched JUCE asks for |
+| `src/MacNativeTitleBar.*` | Forces the dark native title bar and centres its title |
+| `cmake/patches/` + `cmake/apply-patch.cmake` | Required: patch pinned JUCE so it loads the embedded plug-in (see below) |
+| `cmake/sign-if-needed.cmake` | Reuses the cached bundle signature when contents are unchanged |
+| `scripts/` | Signing identity creation (`ensure-…`) and bundle sealing (`sign-…`) |
+| `CMakeLists.txt` | Derives app name/icon from the bundle, embeds the `.component`, wires build steps |
+| `assets/` | The plug-in `.component` — the single source of truth for what gets hosted |
+
+## Why `cmake/` exists (don't delete it)
+
+JUCE's stock AU format finds plug-ins by global
+type/subtype/manufacturer lookup, which could select a different installed
+copy of the same plug-in. `cmake/patches/juce-8.0.4-bundled-au.patch` changes
+that one lookup to call `AUStandaloneHostGetBundledAudioComponent()` (in
+`src/BundledAudioUnit.mm`), which returns the component registered from the
+`.component` embedded in this app. `cmake/apply-patch.cmake` applies the patch
+idempotently during the JUCE download, and `CMakeLists.txt` fails the configure
+if the patch is missing — so removing `cmake/` breaks bundled plug-in loading
+rather than simplifying anything. It could only go away if JUCE ever supports
+loading an AU by bundle path upstream, or if the host stopped using JUCE's AU
+format (a much larger change).

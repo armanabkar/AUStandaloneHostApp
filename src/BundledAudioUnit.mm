@@ -13,6 +13,8 @@ namespace
     CFBundleRef bundledBundle = nullptr;
     std::mutex registryMutex;
 
+    // OSTypes are four ASCII characters packed big-endian; anything else in
+    // an AudioComponents entry is invalid.
     OSType makeOSType (NSString* value)
     {
         if (value == nil || [value lengthOfBytesUsingEncoding:NSASCIIStringEncoding] != 4)
@@ -38,6 +40,8 @@ namespace
         return fallback;
     }
 
+    // The patched JUCE AU format asks for a component by description; hand
+    // back only our exact registration, never another installed copy.
     bool descriptionsMatch (const AudioComponentDescription& lhs,
                             const AudioComponentDescription& rhs)
     {
@@ -97,6 +101,9 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
     if (cfBundle == nullptr)
         return "Core Foundation could not create a bundle reference for the AU.";
 
+    // Load the executable so the factory function below is callable. The
+    // bundle stays loaded for the process lifetime via the retained
+    // registration (see BundledAudioUnit.h).
     if (! CFBundleLoadExecutable (cfBundle))
     {
         CFRelease (cfBundle);
@@ -139,6 +146,17 @@ juce::String registerBundledAudioUnit (const juce::File& componentBundle)
 
     {
         const std::lock_guard<std::mutex> lock (registryMutex);
+
+        // Re-check under the lock: another caller may have registered while
+        // this thread was loading the bundle above (not reachable with the
+        // current single call site on the message thread, but overwriting
+        // the globals would leak the winner's bundle and lose its component).
+        if (bundledComponent != nullptr)
+        {
+            CFRelease (cfBundle);
+            return {};
+        }
+
         bundledDescription = description;
         bundledComponent = registered;
         bundledBundle = cfBundle;

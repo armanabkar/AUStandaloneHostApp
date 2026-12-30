@@ -226,7 +226,13 @@ target_sources(AUStandaloneHost PRIVATE
 target_compile_definitions(AUStandaloneHost PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
+    JUCE_USE_FLAC=0
+    JUCE_USE_OGGVORBIS=0
+    JUCE_USE_MP3AUDIOFORMAT=0
+    JUCE_MODAL_LOOPS_PERMITTED=0
+    JUCE_PLUGINHOST_VST=0
     JUCE_PLUGINHOST_VST3=0
+    JUCE_PLUGINHOST_LADSPA=0
     JUCE_PLUGINHOST_AU=1
 )
 
@@ -252,10 +258,18 @@ add_custom_command(TARGET AUStandaloneHost POST_BUILD
 )
 
 # Must run last: signing before the plug-in is embedded would leave the bundle
-# sealed with missing resources and macOS would reject it.
+# sealed with missing resources and macOS would reject it. Sealing costs
+# ~5-8 s while hashing the bundle takes ~0.4 s, so previously made signatures
+# are cached by content fingerprint and restored when the bundle is unchanged
+# (see cmake/sign-if-needed.cmake). The copy above stays unconditional: on
+# APFS it is nearly free (file clones) and always repairs the destination.
 add_custom_command(TARGET AUStandaloneHost POST_BUILD
-    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sign-app-bundle.sh"
-            "$<TARGET_BUNDLE_DIR:AUStandaloneHost>"
-            "${APP_BUNDLE_ID}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DAPP_BUNDLE_DIR=$<TARGET_BUNDLE_DIR:AUStandaloneHost>"
+            "-DSIGN_SCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/scripts/sign-app-bundle.sh"
+            "-DBUNDLE_ID=${APP_BUNDLE_ID}"
+            "-DEXE_NAME=${APP_NAME}"
+            "-DCACHE_DIR=${CMAKE_CURRENT_BINARY_DIR}/.sign-cache"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sign-if-needed.cmake"
     COMMENT "Sealing ${APP_NAME} code signature"
 )

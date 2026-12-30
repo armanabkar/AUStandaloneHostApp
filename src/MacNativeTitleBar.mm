@@ -4,30 +4,28 @@
 
 namespace
 {
-    NSTextField* findNativeTitleField (NSWindow* window)
+    // There is no public API for the native title field, and its text is the
+    // only reliable identifier (AppKit sets it from window.title), so search
+    // the theme frame's subtree depth-first for a text field with that text.
+    NSTextField* findTitleField (NSView* view, NSString* title)
     {
-        NSView* themeFrame = window.contentView.superview;
+        if ([view isKindOfClass: [NSTextField class]]
+            && [((NSTextField*) view).stringValue isEqualToString: title])
+            return (NSTextField*) view;
 
-        if (themeFrame == nil)
-            return nil;
-
-        NSMutableArray<NSView*>* pending = [NSMutableArray arrayWithObject: themeFrame];
-
-        while (pending.count > 0)
+        for (NSView* subview in view.subviews)
         {
-            NSView* view = pending.lastObject;
-            [pending removeLastObject];
-
-            if ([view isKindOfClass: [NSTextField class]]
-                && [((NSTextField*) view).stringValue isEqualToString: window.title])
-            {
-                return (NSTextField*) view;
-            }
-
-            [pending addObjectsFromArray: view.subviews];
+            if (NSTextField* field = findTitleField (subview, title))
+                return field;
         }
 
         return nil;
+    }
+
+    NSTextField* findNativeTitleField (NSWindow* window)
+    {
+        NSView* themeFrame = window.contentView.superview;
+        return themeFrame != nil ? findTitleField (themeFrame, window.title) : nil;
     }
 
     void centreTitleField (NSTextField* titleField)
@@ -53,6 +51,8 @@ namespace
 
         titleField.translatesAutoresizingMaskIntoConstraints = NO;
 
+        // The -140 width cap keeps the centred title clear of the traffic
+        // lights on the left and the window buttons on the right.
         [NSLayoutConstraint activateConstraints: @[
             [titleField.centerXAnchor constraintEqualToAnchor: titlebarView.centerXAnchor],
             [titleField.centerYAnchor constraintEqualToAnchor: titlebarView.centerYAnchor],

@@ -96,6 +96,10 @@ void AudioEngine::updatePowerAssertion()
         powerAssertionID = newAssertionID;
 }
 
+// Fallbacks used only before a device is open (the plug-in instance is
+// created with them). Once a device starts, AudioProcessorPlayer
+// re-prepares the plug-in at the real rate and block size, so these values
+// never reach steady-state processing.
 double AudioEngine::getSampleRate() const
 {
     if (auto* device = deviceManager.getCurrentAudioDevice())

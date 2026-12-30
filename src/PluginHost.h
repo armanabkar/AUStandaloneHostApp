@@ -15,8 +15,7 @@ public:
     juce::AudioPluginInstance* getInstance() noexcept { return instance.get(); }
 
 private:
-    std::unique_ptr<juce::AudioPluginFormat> auFormat {
-        std::make_unique<juce::AudioUnitPluginFormat>() };
+    juce::AudioUnitPluginFormat auFormat;
     std::unique_ptr<juce::AudioPluginInstance> instance;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginHost)

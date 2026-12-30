@@ -54,6 +54,9 @@ MainComponent::~MainComponent()
         juce::MemoryBlock pluginState;
 
         {
+            // Hold the callback lock while capturing state: JUCE requires it
+            // for state calls on a running processor, so the audio thread
+            // cannot be inside processBlock at the same time.
             const juce::ScopedLock callbackLock (instance->getCallbackLock());
             instance->getStateInformation (pluginState);
         }

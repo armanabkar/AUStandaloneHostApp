@@ -25,7 +25,7 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     description.fileOrIdentifier = pluginBundle.getFullPathName();
 
     juce::String error;
-    instance = auFormat->createInstanceFromDescription (description, sampleRate, blockSize, error);
+    instance = auFormat.createInstanceFromDescription (description, sampleRate, blockSize, error);
 
     if (instance == nullptr)
         return "Could not create the " + juce::String (appConfig::pluginName) + " Audio Unit instance: " + error;
