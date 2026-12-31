@@ -14,6 +14,8 @@
 # Signs with the stable local certificate when it exists (so rebuilds do not
 # change the designated requirement), otherwise falls back to ad-hoc.
 
+# No `set -e` here, deliberately: a failed primary signing attempt must fall
+# through to the ad-hoc retry below instead of aborting the build.
 set -uo pipefail
 
 APP="${1:?usage: sign-app-bundle.sh <app-bundle> [bundle-id]}"

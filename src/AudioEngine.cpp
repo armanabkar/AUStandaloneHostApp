@@ -51,7 +51,6 @@ juce::String AudioEngine::initialise (const juce::XmlElement* savedState)
 void AudioEngine::setProcessor (juce::AudioProcessor* processor)
 {
     player.setProcessor (processor);
-    processorAttached = processor != nullptr;
     updatePowerAssertion();
 }
 
@@ -63,7 +62,8 @@ void AudioEngine::changeListenerCallback (juce::ChangeBroadcaster* source)
 
 void AudioEngine::updatePowerAssertion()
 {
-    const bool shouldHold = processorAttached
+    // Ask the player instead of mirroring state in a bool that could drift.
+    const bool shouldHold = player.getCurrentProcessor() != nullptr
                          && deviceManager.getCurrentAudioDevice() != nullptr;
     const bool isHeld = powerAssertionID != kIOPMNullAssertionID;
 

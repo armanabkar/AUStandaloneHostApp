@@ -75,6 +75,26 @@ if(APP_NAME STREQUAL "")
     get_filename_component(APP_NAME "${AU_BUNDLE}" NAME_WE)
 endif()
 
+# A vendor CFBundleName could contain control characters, which would break
+# the generated C string in AppConfig.h below. Flatten them to spaces.
+string(REGEX REPLACE "[\r\n\t]" " " APP_NAME "${APP_NAME}")
+
+# Self-healing sweep: remove .app bundles in the artefacts folder that do
+# not match the current app name. The stamp purge above only fires when the
+# .component *file name* changes, so an interrupted configure (stamp already
+# advanced, generation never finished) or a same-file display-name change
+# would otherwise leave the previous plug-in's app behind -- and build
+# scripts that fall back to "the .app in Release/" could launch the wrong one.
+file(GLOB ORPHANED_APPS LIST_DIRECTORIES true
+    "${CMAKE_CURRENT_BINARY_DIR}/AUStandaloneHost_artefacts/*/*.app")
+foreach(ORPHANED_APP IN LISTS ORPHANED_APPS)
+    get_filename_component(ORPHANED_APP_NAME "${ORPHANED_APP}" NAME)
+    if(NOT ORPHANED_APP_NAME STREQUAL "${APP_NAME}.app")
+        message(STATUS "Removing orphaned app bundle from previous plug-in: ${ORPHANED_APP}")
+        file(REMOVE_RECURSE "${ORPHANED_APP}")
+    endif()
+endforeach()
+
 # build_macos.sh reads this instead of parsing the plug-in's Info.plist again.
 set(APP_NAME_STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/.app-name")
 file(WRITE "${APP_NAME_STAMP_FILE}" "${APP_NAME}")
@@ -251,6 +271,12 @@ add_custom_command(TARGET AUStandaloneHost POST_BUILD
 )
 
 add_custom_command(TARGET AUStandaloneHost POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf
+        "$<TARGET_BUNDLE_DIR:AUStandaloneHost>/Contents/Resources/assets/${AU_BUNDLE_NAME}"
+)
+# copy_directory only adds/overwrites, so the rm above is what removes files
+# that a newer version of the same-named .component no longer ships.
+add_custom_command(TARGET AUStandaloneHost POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${AU_BUNDLE}"
         "$<TARGET_BUNDLE_DIR:AUStandaloneHost>/Contents/Resources/assets/${AU_BUNDLE_NAME}"
@@ -273,3 +299,53 @@ add_custom_command(TARGET AUStandaloneHost POST_BUILD
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sign-if-needed.cmake"
     COMMENT "Sealing ${APP_NAME} code signature"
 )
+
+# --- Tests (ctest) ---------------------------------------------------------
+# Headless unit tests: plug-in validation and AU-registration error paths,
+# exercised with throwaway fixture bundles. No real .component, audio
+# device or plug-in instance is needed, so these run in CI. Disable with
+# -DBUILD_TESTING=OFF if the extra target is unwanted.
+include(CTest)
+if(BUILD_TESTING)
+    juce_add_console_app(AUStandaloneHostTests
+        PRODUCT_NAME "AUStandaloneHostTests"
+    )
+    juce_generate_juce_header(AUStandaloneHostTests)
+
+    target_sources(AUStandaloneHostTests PRIVATE
+        tests/AUStandaloneHostTests.cpp
+        src/PluginHost.cpp
+        src/AudioEngine.cpp
+        src/BundledAudioUnit.mm
+    )
+
+    target_include_directories(AUStandaloneHostTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${GENERATED_DIR}"
+    )
+
+    # Keep in sync with the AUStandaloneHost target above.
+    target_compile_definitions(AUStandaloneHostTests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_USE_FLAC=0
+        JUCE_USE_OGGVORBIS=0
+        JUCE_USE_MP3AUDIOFORMAT=0
+        JUCE_MODAL_LOOPS_PERMITTED=0
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_VST3=0
+        JUCE_PLUGINHOST_LADSPA=0
+        JUCE_PLUGINHOST_AU=1
+    )
+
+    target_link_libraries(AUStandaloneHostTests PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+    )
+
+    add_test(NAME AUStandaloneHostTests COMMAND AUStandaloneHostTests)
+    set_tests_properties(AUStandaloneHostTests PROPERTIES TIMEOUT 120)
+endif()

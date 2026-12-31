@@ -28,6 +28,8 @@ MainComponent::MainComponent()
 
     // Put all app commands in macOS's native application menu (the menu
     // bearing the app name). Do not create another top-level JUCE menu.
+    // JUCE copies this menu (JuceMainMenuHandler::setMenu), so the stack
+    // local is safe -- it does not need to be a member.
     juce::PopupMenu appMenu;
     appMenu.addItem (audioSettingsMenuItem, "Audio / MIDI Settings");
     juce::MenuBarModel::setMacMainMenu (this, &appMenu);
@@ -46,7 +48,8 @@ MainComponent::~MainComponent()
     if (auto state = audioEngine.getDeviceManager().createStateXml())
     {
         settingsDirectory().createDirectory();
-        state->writeTo (audioDeviceStateFile());
+        if (! state->writeTo (audioDeviceStateFile()))
+            DBG ("AUStandaloneHost: could not write audio device state to " << audioDeviceStateFile().getFullPathName());
     }
 
     if (auto* instance = pluginHost.getInstance())
@@ -64,7 +67,8 @@ MainComponent::~MainComponent()
         if (! pluginState.isEmpty())
         {
             settingsDirectory().createDirectory();
-            pluginStateFile().replaceWithData (pluginState.getData(), pluginState.getSize());
+            if (! pluginStateFile().replaceWithData (pluginState.getData(), pluginState.getSize()))
+                DBG ("AUStandaloneHost: could not write plug-in state to " << pluginStateFile().getFullPathName());
         }
     }
 
@@ -74,7 +78,9 @@ MainComponent::~MainComponent()
 
 void MainComponent::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff111111));
+    // Only visible before the editor loads or if the plug-in has no editor.
+    static const juce::Colour background { 0xff111111 };
+    g.fillAll (background);
 }
 
 void MainComponent::resized()
@@ -156,6 +162,9 @@ void MainComponent::loadBundledPlugin()
 
     // Restore the last Audio Unit state before creating its editor,
     // so the plug-in GUI opens with the previously selected preset and controls.
+    // No callback lock needed here: the instance is not attached to the
+    // player yet, so the audio thread cannot be processing. Do not move
+    // this after setProcessor() below without taking getCallbackLock().
     juce::MemoryBlock savedPluginState;
     if (pluginStateFile().loadFileAsData (savedPluginState)
         && ! savedPluginState.isEmpty()
@@ -196,6 +205,8 @@ void MainComponent::openAudioSettings()
         return;
     }
 
+    // Ownership transfers to the DialogWindow via setOwned() below; the
+    // SafePointer member tracks it and is cleared automatically on close.
     auto* panel = new juce::AudioDeviceSelectorComponent (
         audioEngine.getDeviceManager(),
         /* minInputs */  1,
@@ -228,7 +239,16 @@ void MainComponent::resizeWindowToPluginEditor()
     const auto editorHeight = juce::jmax (1, pluginEditor->getHeight());
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
-        window->setContentComponentSize (editorWidth, editorHeight);
+    {
+        // Skip when the window already has exactly this content size:
+        // setContentComponentSize() unconditionally resizes, which would
+        // re-enter resized() -> setBounds on the editor for no benefit.
+        const auto border = window->getContentComponentBorder();
+        const bool alreadySized = window->getWidth() == editorWidth + border.getLeftAndRight()
+                               && window->getHeight() == editorHeight + border.getTopAndBottom();
+        if (! alreadySized)
+            window->setContentComponentSize (editorWidth, editorHeight);
+    }
 }
 
 void MainComponent::showError (const juce::String& message)

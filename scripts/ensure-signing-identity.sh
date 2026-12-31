@@ -73,9 +73,15 @@ else
     OPENSSL=openssl
 fi
 
-"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+# Output is suppressed on purpose (progress chatter), but say so if it fails:
+# under `set -e` a bare failure here would exit silently with no clue why the
+# build fell back to ad-hoc signing.
+if ! "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
     -keyout "$TMP/key.pem" -out "$TMP/cert.pem" \
-    -config "$TMP/openssl.cnf" >/dev/null 2>&1
+    -config "$TMP/openssl.cnf" >/dev/null 2>&1; then
+    echo "warning: could not generate the local code-signing certificate; the app will be ad-hoc signed" >&2
+    exit 1
+fi
 
 # PEM, not PKCS#12: macOS `security import` rejects the modern MAC that
 # OpenSSL 3/4 writes into a .p12 ("MAC verification failed during PKCS12

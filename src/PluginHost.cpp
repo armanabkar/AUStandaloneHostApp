@@ -11,6 +11,9 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     if (instance != nullptr)
         return juce::String (appConfig::pluginName) + " Audio Unit instance is already loaded.";
 
+    if (sampleRate <= 0.0 || blockSize <= 0)
+        return "Cannot create the Audio Unit instance with an invalid sample rate or block size.";
+
     if (! pluginBundle.isDirectory() || ! pluginBundle.hasFileExtension (".component"))
         return "The bundled " + juce::String (appConfig::pluginName) + " Audio Unit is not a valid .component bundle.";
 
@@ -34,6 +37,11 @@ juce::String PluginHost::loadPlugin (const juce::File& pluginBundle,
     // stereo-input plug-in does not end up with a silent second channel, but
     // skip the Audio Unit reconfiguration entirely when it is already mono,
     // which is the normal case and costs an extra property round-trip.
+    //
+    // WARNING for future editors: this must stay here, before the caller
+    // attaches the instance to AudioProcessorPlayer. Attaching prepares the
+    // processor (AudioUnitInitialize), after which bus reconfiguration is
+    // no longer legal.
     const auto inputLayout = instance->getBusesLayout();
     if (! inputLayout.inputBuses.isEmpty()
         && inputLayout.inputBuses.getFirst() != juce::AudioChannelSet::mono())

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Configure, build, test (stub plug-in)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Syntax-check shell scripts
+        run: |
+          bash -n build_macos.sh
+          bash -n scripts/ensure-signing-identity.sh
+          bash -n scripts/sign-app-bundle.sh
+          bash -n scripts/make-stub-component.sh
+
+      # The real plug-in is proprietary and gitignored (assets/*.component),
+      # so CI builds against a generated stub bundle instead. This exercises
+      # CMake configure (Info.plist parsing, JUCE patch/cache guard), the
+      # embed + code-sign build steps and the unit tests -- but the resulting
+      # app cannot load an Audio Unit. Smoke-testing the real plug-in still
+      # has to happen locally.
+      - name: Create stub .component bundle
+        run: scripts/make-stub-component.sh
+
+      - name: Configure (Xcode, Release)
+        run: cmake -S . -B build-xcode -G Xcode -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build app and tests
+        run: cmake --build build-xcode --config Release -j
+
+      - name: Run unit tests
+        run: ctest --test-dir build-xcode -C Release --output-on-failure
+
+      - name: Verify built app bundle
+        run: |
+          APP_NAME="$(cat build-xcode/.app-name)"
+          APP_PATH="build-xcode/AUStandaloneHost_artefacts/Release/${APP_NAME}.app"
+
+          test -d "$APP_PATH"
+          test -x "$APP_PATH/Contents/MacOS/${APP_NAME}"
+
+          # The plug-in bundled at build time is the stub generated above.
+          test -d "$APP_PATH/Contents/Resources/assets/StubAmp.component"
+
+          # Bundle identity must stay fixed: macOS keys the microphone
+          # grant to it (see CMakeLists.txt).
+          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw -o - "$APP_PATH/Contents/Info.plist")"
+          test "$BUNDLE_ID" = "com.austandalonehost.app"
+
+          MIC_USAGE="$(plutil -extract NSMicrophoneUsageDescription raw -o - "$APP_PATH/Contents/Info.plist")"
+          test -n "$MIC_USAGE"
+
+          codesign --verify --deep --strict "$APP_PATH"
+          echo "Verified $APP_PATH (bundle id $BUNDLE_ID)"

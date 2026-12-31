@@ -23,6 +23,12 @@
 # The plug-in-swap purge in CMakeLists.txt deletes the artefacts; the new
 # bundle content then misses the cache and is signed fresh.
 #
+# Cache growth: one entry (signed executable + _CodeSignature, tens of MB)
+# is kept per distinct bundle content and is never pruned automatically.
+# That is deliberate -- rebuilding an older revision should hit the cache --
+# but delete <build>/.sign-cache by hand if it ever grows uncomfortable;
+# a miss simply re-signs.
+#
 # Required -D variables:
 #   APP_BUNDLE_DIR  the finished .app bundle
 #   EXE_NAME        executable name inside Contents/MacOS (may contain spaces)
@@ -67,16 +73,26 @@ set(SIG_DIR "${APP_BUNDLE_DIR}/Contents/_CodeSignature")
 
 # The signing identity is part of a signature's validity (it determines the
 # designated requirement macOS uses for the microphone grant), so cached
-# signatures must never be reused across identity changes.
+# signatures must never be reused across identity changes. Only the line for
+# our own identity counts -- the same selection scripts/sign-app-bundle.sh
+# makes -- so unrelated identities in the keychain (e.g. a personal
+# development certificate) do not needlessly bust the cache.
 execute_process(
     COMMAND "/usr/bin/security" find-identity -p codesigning
             "$ENV{HOME}/Library/Keychains/login.keychain-db"
     OUTPUT_VARIABLE identity_out ERROR_QUIET
     RESULT_VARIABLE identity_rc)
-if(NOT identity_rc EQUAL 0)
-    set(identity_out "adhoc-fallback")
+set(identity_material "adhoc-fallback")
+if(identity_rc EQUAL 0)
+    string(REPLACE "\n" ";" identity_lines "${identity_out}")
+    foreach(identity_line IN LISTS identity_lines)
+        if(identity_line MATCHES "AUStandaloneHost Local Signing")
+            set(identity_material "${identity_line}")
+            break()
+        endif()
+    endforeach()
 endif()
-string(MD5 identity_key "${identity_out}")
+string(MD5 identity_key "${identity_material}")
 
 bundle_fingerprint("${APP_BUNDLE_DIR}" fingerprint)
 set(CACHE_ENTRY "${CACHE_DIR}/${fingerprint}-${identity_key}")

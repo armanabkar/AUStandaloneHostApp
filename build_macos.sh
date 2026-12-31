@@ -6,6 +6,8 @@ BUILD_DIR="${ROOT}/build-xcode"
 # Written by CMakeLists.txt at configure time.
 APP_NAME_FILE="${BUILD_DIR}/.app-name"
 
+# Only an emptiness pre-check with a friendly message; CMake resolves the
+# actual bundle (and warns if there are several) during configure below.
 shopt -s nullglob
 AU_BUNDLES=("${ROOT}"/assets/*.component)
 shopt -u nullglob
@@ -56,8 +58,16 @@ if [ ! -d "$APP_PATH" ]; then
     shopt -s nullglob
     APPS=("${BUILD_DIR}"/AUStandaloneHost_artefacts/Release/*.app)
     shopt -u nullglob
-    if [ ${#APPS[@]} -eq 0 ]; then
-        echo "Build finished, but no .app was found in ${BUILD_DIR}/AUStandaloneHost_artefacts/Release" >&2
+    if [ ${#APPS[@]} -ne 1 ]; then
+        # Zero: build produced nothing. More than one: CMake normally purges
+        # orphaned apps from previous plug-ins, so launching an arbitrary
+        # one (alphabetically first) could open the wrong host. Fail loudly.
+        echo "Build finished, but expected exactly one .app in ${BUILD_DIR}/AUStandaloneHost_artefacts/Release, found ${#APPS[@]}:" >&2
+        # Guarded expansion: "${APPS[@]}" on an empty array is an unbound
+        # variable error under macOS's bash 3.2 + `set -u`.
+        if [ ${#APPS[@]} -gt 0 ]; then
+            printf '  %s\n' "${APPS[@]}" >&2
+        fi
         exit 1
     fi
     APP_PATH="${APPS[0]}"

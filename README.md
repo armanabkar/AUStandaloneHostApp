@@ -47,6 +47,25 @@ created, builds fall back to ad-hoc signing and macOS re-asks after each rebuild
 - Rebuilding with unchanged app contents reuses the cached code signature
   instead of re-sealing the ~243 MB bundle (see `cmake/sign-if-needed.cmake`).
 
+## Tests and CI
+
+Headless unit tests cover the plug-in validation and AU-registration error
+paths (fixture bundles only — no real plug-in, audio device or AU instance is
+needed). Run them with:
+
+```sh
+cmake --build build-xcode --config Release -j
+ctest --test-dir build-xcode -C Release --output-on-failure
+```
+
+CI (`.github/workflows/ci.yml`) runs on every push/PR: it checks the shell
+scripts, builds the app and tests against a generated placeholder bundle
+(`scripts/make-stub-component.sh` → `assets/StubAmp.component`), runs the
+tests, and verifies the app bundle (executable, embedded plug-in, fixed
+bundle ID, mic usage string, code signature). The real plug-in is
+proprietary and gitignored, so the CI-built app cannot load an Audio Unit —
+smoke-testing the real plug-in still happens locally.
+
 ## Project layout
 
 | Path | Purpose |
@@ -59,7 +78,9 @@ created, builds fall back to ad-hoc signing and macOS re-asks after each rebuild
 | `src/MacNativeTitleBar.*` | Forces the dark native title bar and centres its title |
 | `cmake/patches/` + `cmake/apply-patch.cmake` | Required: patch pinned JUCE so it loads the embedded plug-in (see below) |
 | `cmake/sign-if-needed.cmake` | Reuses the cached bundle signature when contents are unchanged |
-| `scripts/` | Signing identity creation (`ensure-…`) and bundle sealing (`sign-…`) |
+| `scripts/` | Signing identity creation (`ensure-…`), bundle sealing (`sign-…`), CI stub bundle generator (`make-stub-component.sh`) |
+| `tests/` | Headless unit tests (run with `ctest`) |
+| `.github/workflows/ci.yml` | CI: shell checks, stub-bundle build, tests, bundle verification |
 | `CMakeLists.txt` | Derives app name/icon from the bundle, embeds the `.component`, wires build steps |
 | `assets/` | The plug-in `.component` — the single source of truth for what gets hosted |
 

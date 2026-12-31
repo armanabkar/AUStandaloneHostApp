@@ -35,6 +35,16 @@ namespace
         if (titlebarView == nil)
             return;
 
+        // Idempotence: if already centred by an earlier call, activating the
+        // constraints again would only add conflicting duplicates.
+        for (NSLayoutConstraint* constraint in titlebarView.constraints)
+        {
+            if (constraint.firstItem == titleField
+                && constraint.firstAttribute == NSLayoutAttributeCenterX
+                && constraint.secondItem == titlebarView)
+                return;
+        }
+
         // AppKit lays out the title using autoresizing-mask constraints that
         // pin it next to the traffic lights. Replacing those constraints with
         // centring constraints lets AppKit's own layout passes keep the native
@@ -88,7 +98,9 @@ void applyMacNativeTitleBarStyle (void* nativeViewHandle)
     else
     {
         // The titlebar is normally ready once the window is visible, but retry
-        // once if AppKit has not populated it yet.
+        // once if AppKit has not populated it yet. The block captures `window`
+        // strongly, so the window stays alive until this runs -- no dangling
+        // pointer, and centring a closing window is a harmless no-op.
         dispatch_async (dispatch_get_main_queue(), ^
         {
             if (NSTextField* field = findNativeTitleField (window))

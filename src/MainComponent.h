@@ -5,6 +5,18 @@
 #include "AudioEngine.h"
 #include "PluginHost.h"
 
+// Window content: owns the audio engine, the plug-in host and its editor,
+// restores/saves device + plug-in state, and hosts the settings dialog menu.
+//
+// Member declaration order below is load-bearing (destruction runs in
+// reverse): pluginEditor dies before pluginHost (the editor belongs to the
+// instance), and pluginHost dies before audioEngine (the player must stop
+// referencing the processor first -- the destructor also detaches the
+// processor explicitly before saving state / tearing down).
+//
+// Persisted files live in ~/Library/<plug-in name>/ (see .cpp):
+// audio-device.xml and plugin-state.bin. Deleting that folder resets the
+// app to defaults.
 class MainComponent final : public juce::Component,
                             public juce::MenuBarModel
 {

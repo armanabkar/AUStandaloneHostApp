@@ -1,3 +1,7 @@
+// Entry point. The main window's size is defined by the plug-in editor
+// (MainComponent adopts its exact size), so the window is created
+// non-resizable and only shown once the content exists.
+
 #include <JuceHeader.h>
 #include "AppConfig.h"
 #include "MacNativeTitleBar.h"
