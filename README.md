@@ -66,6 +66,16 @@ bundle ID, mic usage string, code signature). The real plug-in is
 proprietary and gitignored, so the CI-built app cannot load an Audio Unit —
 smoke-testing the real plug-in still happens locally.
 
+## License
+
+This project is licensed under the **GNU General Public License v3.0** (see
+[`LICENSE`](LICENSE)). It is built with JUCE 8, which is dual-licensed under
+GPLv3 or a commercial license — if you need to distribute the app under
+other terms, you must obtain a JUCE commercial license.
+
+The bundled amp-sim plug-in (`.component`) is proprietary, is **not** part
+of this repository, and remains subject to its own vendor license.
+
 ## Project layout
 
 | Path | Purpose |
