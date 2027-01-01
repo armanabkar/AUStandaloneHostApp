@@ -1,5 +1,8 @@
 # AUStandaloneHost — notes for future agents
 
+> **Archived — no longer maintained.** This project was rewritten in Rust.
+> The new repository is <https://github.com/armanabkar/standalone_au>.
+
 A macOS app that hosts the single AUv2 `.component` in `assets/` as a
 standalone amp app (JUCE 8.0.4, pinned by commit in `CMakeLists.txt`).
 Start with `README.md` for the user-facing story; this file records the

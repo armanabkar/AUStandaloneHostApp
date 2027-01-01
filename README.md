@@ -1,5 +1,9 @@
 # AUStandaloneHost
 
+> **Archived — no longer maintained.**
+> This project was rewritten in Rust. Please use the new repository:
+> <https://github.com/armanabkar/standalone_au>
+
 A macOS app that runs one bundled AUv2 amp-sim plug-in (Neural DSP, STL Tones,
 Mesa Boogie, …) as a standalone app — no DAW needed. Built with JUCE
 (pinned to 8.0.4); requires macOS 12+ and Xcode.
